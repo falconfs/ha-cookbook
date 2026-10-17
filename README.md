@@ -56,11 +56,20 @@ dialog_size: large
 default_sort: date-desc
 new_banner_days: 30
 recipe_default_tab: ingredients
+default_todo_entity: todo.shopping_list
 ```
 
 The column settings control the number of recipe tiles per row for the rendered
 card width. Defaults are `1`, `2`, and `3`. Mobile applies below `600px`, tablet
 from `600px` through `1023px`, and desktop at `1024px` and wider.
+`default_todo_entity` is optional and can also be selected in the visual card
+editor. It preselects a Home Assistant to-do list in the recipe shopping dialog.
+The dialog marks ingredients whose names match open to-do item titles (ignoring
+case and surrounding whitespace) and skips those items. Ingredient names become
+task titles; scaled amounts, units, and notes are stored in task descriptions
+when the selected list supports descriptions. Otherwise, the dialog warns that
+only ingredient names will be added. Users can transfer selected ingredients
+or all eligible ingredients.
 
 ### Weekly meal planner
 
@@ -124,6 +133,64 @@ select a specific entity. No provider credentials are stored in the dashboard
 configuration.
 
 ## Development
+
+### Docker-based Home Assistant test instance
+
+Run the real integration and Lovelace cards in an isolated Home Assistant
+Container. Docker Compose is required; HACS is not. The integration source is
+mounted read-only from this checkout, while Home Assistant configuration,
+onboarding, to-do items, and writable recipe copies stay in the ignored
+`.dev/ha/config/` directory. The container is published on localhost port
+`8124` only and does not use host networking or privileged mode. The default
+image uses Home Assistant's Docker Hub alias because GHCR access is denied in
+some Docker environments. Set `HA_IMAGE` to the upstream-preferred GHCR image
+when that registry is available.
+
+On the first start, pass the path to the exported Cookbook recipe folders. The
+helper copies valid numeric recipe folders (including images) into the test
+configuration once; hidden helper folders and invalid recipe folders are
+skipped. It never writes to the backup, merges into an existing test recipe
+store, or overwrites existing Home Assistant configuration files.
+
+```bash
+npm run dev:ha -- --recipes "/path/to/cookbook/recipes"
+```
+
+Open `http://localhost:8124` and complete Home Assistant onboarding. Then add
+**Cookbook** from **Settings → Devices & services → Add integration**, and add
+the **Local to-do** integration with a list named **Shopping List**. The
+preconfigured **Cookbook Dev** dashboard includes the recipe card, weekly
+calendar, and to-do list. This one-time UI setup is saved under `.dev/ha/config`
+and is reused on later starts; the integration is loaded automatically by Home
+Assistant after it has been configured.
+
+Open `http://localhost:8124/cookbook-dev/recipes` to visually test the cards
+with the copied recipes. In the card picker they are named **Cookbook**,
+**Cookbook Zufallsrezept**, and **Cookbook Wochenplan**. If the to-do card says
+“Entity not found”, create a local list whose entity ID is `todo.shopping_list`.
+
+Subsequent start and lifecycle commands:
+
+```bash
+npm run dev:ha
+npm run dev:ha:status
+npm run dev:ha:logs
+npm run dev:ha:stop
+npm run dev:ha:reset
+```
+
+Stopping does not remove test data. To intentionally discard the local HA
+instance and repeat onboarding, run `npm run dev:ha:reset`. This stops the
+container and deletes `.dev/ha/config/`, including onboarding, test recipes,
+integration setup, and to-do state. The next start must seed recipes again with
+`--recipes /path/to/cookbook/recipes`. This command does not touch the source
+backup. Set `HA_IMAGE` to override the
+default `homeassistant/home-assistant:stable` image, or `TZ` to change
+the container timezone. After Python integration changes, restart the
+container; frontend changes can be tested by reloading the browser.
+
+See [AGENTS.md](AGENTS.md#docker-home-assistant-test-workflow) for the concise
+agent workflow and safety constraints.
 
 ```bash
 npm ci

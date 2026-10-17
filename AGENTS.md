@@ -94,3 +94,37 @@ HACS distributes that directory to users.
 - Automated commands must not allocate a TTY; use `--interactive` to preserve
   stdin for release notes. Forward token/proxy environment variables by name,
   not by embedding secrets in command arguments.
+### Docker Home Assistant test workflow
+
+- The real Home Assistant Container workflow is documented in
+  `README.md#docker-based-home-assistant-test-instance`.
+- Start the isolated test instance with
+  `npm run dev:ha -- --recipes /path/to/cookbook/recipes` on first use, then
+  `npm run dev:ha` on later runs. Check state/logs with `npm run dev:ha:status`
+  and `npm run dev:ha:logs`; stop without deleting data with
+  `npm run dev:ha:stop`. To intentionally reset onboarding and all test data,
+  use `npm run dev:ha:reset`; the next start must pass `--recipes` again.
+- The Compose file mounts `custom_components/cookbook` read-only and binds HA
+  to `127.0.0.1:8124`. Do not enable privileged mode or host networking for
+  this test service.
+- Personal HA configuration, recipe copies, and state belong under ignored
+  `.dev/ha/`. Never copy personal recipe data into tracked files or write into
+  the supplied backup. The seed helper is one-shot and deliberately does not
+  merge or overwrite an existing test recipe store.
+- Configure Cookbook and a Local to-do list once through the HA UI. Keep these
+  config-entry files under `.dev/ha/config`; do not edit Home Assistant's
+  internal `.storage` files by hand.
+- For real visual integration checks, use the Playwright MCP (not a mocked
+  browser) and open `http://localhost:8124/cookbook-dev/recipes`. Authenticate
+  only in the browser using the user's secure, out-of-repository mechanism; if
+  no authenticated session is available, ask the user to sign in. Never put
+  credentials in source, test fixtures, logs, screenshots, or documentation.
+- Confirm that `window.customCards` contains `cookbook-card`,
+  `cookbook-random-card`, and `cookbook-weekly-calendar`, and verify the cards
+  render recipes. The bundled to-do card requires `todo.shopping_list`; a missing
+  entity produces “Entity not found” without indicating a Cookbook card failure.
+  Missing recipe image files may produce image-endpoint 404s while the cards
+  themselves still work.
+- Do not run destructive cleanup (`docker compose down -v` or deleting
+  `.dev/ha/`) unless the user explicitly asks to reset the test instance. The
+  explicit `dev:ha:reset` command is the supported reset path.
