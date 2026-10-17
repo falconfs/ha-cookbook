@@ -168,6 +168,9 @@ function createApi() {
   return {
     imageUrl: (id) => `/local/recipe-${id}.jpg`,
     updateRecipeMeta: async () => ({}),
+    getTodoLists: () => [],
+    getTodoItems: async () => [],
+    addTodoItem: async () => {},
   };
 }
 
@@ -225,6 +228,90 @@ test('scrolls the recipe image together with the dialog content', () => {
 
   assert.equal(scrollableBody.querySelector('.metro-dialog__header'), popup._els.header);
   assert.notEqual(popup._els.header.parentElement, popup._dialog);
+});
+
+test('opens a separate shopping dialog from the recipe actions', () => {
+  const { mount, popup } = createPopup();
+
+  popup._els.shoppingBtn.click();
+
+  assert.equal(popup._dialog.open, false);
+  assert.equal(popup._shoppingDialog._dialog.open, true);
+  assert.equal(mount.children.length, 2);
+});
+
+test('marks matching open ingredients and transfers all remaining names with descriptions', async () => {
+  const mount = new FakeElement('main');
+  const items = [{ summary: ' TOMATO ', status: 'needs_action' }];
+  const calls = [];
+  const api = {
+    ...createApi(),
+    getTodoLists: () => [{ entityId: 'todo.groceries', name: 'Groceries', canCreate: true, canSetDescription: true }],
+    getTodoItems: async () => [...items],
+    addTodoItem: async (entityId, ingredient, options) => {
+      calls.push({ entityId, ingredient, options });
+      items.push({ summary: ingredient.name, status: 'needs_action' });
+    },
+  };
+  const popup = new RecipePopup(mount, api, '', 'large', null, {}, {
+    i18n: createI18n({ locale: 'en' }), defaultTodoEntity: 'todo.groceries',
+  });
+  popup._populate(createRecipe({ recipeInstructions: [{ instruction: '', ingredients: [
+    { name: 'Tomato', amount: '2', unit: 'pcs', note: '' },
+    { name: 'Salt', amount: '1', unit: 'tsp', note: 'fine' },
+  ] }] }));
+  popup._els.shoppingBtn.click();
+  await new Promise(resolve => setImmediate(resolve));
+
+  const dialog = popup._shoppingDialog._dialog;
+  const rows = dialog.querySelector('.metro-ingredient-list').children;
+  assert.equal(rows[0].children[0].className, 'metro-checkbox');
+  const footer = dialog.querySelector('.metro-shopping-dialog__footer');
+  assert.ok(footer);
+  assert.equal(footer.children.length, 3);
+  assert.match(dialog.querySelector('.metro-ingredient-list').className, /metro-shopping-dialog__list/);
+  assert.equal(rows[0].children[1].children[0].className, 'metro-shopping-dialog__name');
+  assert.equal(rows[0].children[1].children[0].textContent, 'Tomato');
+  assert.equal(rows[0].children[1].children[1].className, 'metro-shopping-dialog__details');
+  assert.equal(rows[0].children[1].children[1].textContent, '2 pcs');
+  assert.equal(rows[0].children[0].disabled, true);
+  assert.equal(rows[0].textContent.includes('Already on the list'), true);
+  assert.equal(rows[1].children[0].disabled, false);
+  assert.equal(rows[1].children[1].children[1].textContent, '1 tsp fine');
+  footer.children[1].click();
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].ingredient.name, 'Salt');
+  assert.deepEqual(calls[0].options, { includeDescription: true });
+});
+
+test('selected transfer adds only checked ingredients', async () => {
+  const mount = new FakeElement('main');
+  const calls = [];
+  const api = {
+    ...createApi(),
+    getTodoLists: () => [{ entityId: 'todo.groceries', name: 'Groceries', canCreate: true, canSetDescription: true }],
+    getTodoItems: async () => [],
+    addTodoItem: async (_entityId, ingredient) => calls.push(ingredient.name),
+  };
+  const popup = new RecipePopup(mount, api, '', 'large', null, {}, {
+    i18n: createI18n({ locale: 'en' }), defaultTodoEntity: 'todo.groceries',
+  });
+  popup._populate(createRecipe({ recipeInstructions: [{ instruction: '', ingredients: [
+    { name: 'Tomato', amount: '2', unit: 'pcs', note: '' },
+    { name: 'Salt', amount: '1', unit: 'tsp', note: '' },
+  ] }] }));
+  popup._els.shoppingBtn.click();
+  await new Promise(resolve => setImmediate(resolve));
+  const dialog = popup._shoppingDialog._dialog;
+  const rows = dialog.querySelector('.metro-ingredient-list').children;
+  rows[1].children[0].checked = true;
+  rows[1].children[0].dispatchEvent({ type: 'change' });
+  dialog.querySelector('.metro-shopping-dialog__footer').children[0].click();
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.deepEqual(calls, ['Salt']);
 });
 
 test('updates recipe dialog labels when the UI language changes', () => {
@@ -400,6 +487,7 @@ test('scales flat and grouped ingredient amounts without scaling instruction or 
 
   popup._els.servingsPlus.click();
 
+  assert.equal(popup._els.instructionsPanel.querySelector('.metro-checkbox')?.className, 'metro-checkbox');
   assert.match(popup._els.ingredientsPanel.textContent, /2.5 g Mehl/);
   assert.match(popup._els.instructionsPanel.textContent, /2.5 g Mehl \(gesiebt\)/);
   assert.match(popup._els.instructionsPanel.textContent, /Mehl einrühren\./);

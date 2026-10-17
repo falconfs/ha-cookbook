@@ -33,6 +33,21 @@ test('writes editor input values through DOM properties', () => {
   assert.match(source, /input\.value = this\._config\[name\] == null \? '' : String\(this\._config\[name\]\);/);
 });
 
+test('exposes a default to-do list in the Cookbook card visual editor and popup', () => {
+  const cardEditor = source.slice(source.indexOf('class CookbookCardEditor'));
+  assert.match(source, /default_todo_entity: ''/);
+  assert.match(cardEditor, /_todoListField\(labels\.todoList, hints\.todoList\)/);
+  assert.match(cardEditor, /filter\(entity => entity\.entity_id\?\.startsWith\('todo\.'\)\)/);
+  assert.match(source, /defaultTodoEntity: this\._config\?\.default_todo_entity/);
+});
+
+test('recipe and shopping checkboxes share a visible central checkbox style', () => {
+  assert.match(source, /\.metro-checkbox\s*\{[^}]*border:\s*2px solid var\(--metro-text-muted\)/s);
+  assert.match(source, /\.metro-checkbox:checked\s*\{/);
+  assert.match(source, /\.metro-shopping-dialog \.metro-ingredient-list\s*\{[^}]*overflow-y:\s*auto/s);
+  assert.match(source, /\.metro-shopping-dialog__footer\s*\{[^}]*flex:\s*0 0 auto/s);
+});
+
 // ---------------------------------------------------------------------------
 // Random card (feature-09) — registration and config contract
 // ---------------------------------------------------------------------------
@@ -792,6 +807,22 @@ test('grid card editor renders three responsive column number inputs', () => {
   assert.equal(editor._controls.columns_tablet.value, '5');
   assert.equal(editor._controls.columns_desktop.value, '6');
   assert.equal(editor._controls.columns, undefined);
+});
+
+test('grid card editor selects and emits the default Home Assistant to-do entity', () => {
+  const editor = new CookbookCardEditor();
+  editor.hass = { locale: { language: 'en' }, states: {
+    'todo.groceries': { entity_id: 'todo.groceries', attributes: { friendly_name: 'Groceries' } },
+    'light.kitchen': { entity_id: 'light.kitchen', attributes: { friendly_name: 'Kitchen' } },
+  } };
+  editor.setConfig({ default_todo_entity: 'todo.groceries' });
+  const select = editor._controls.default_todo_entity;
+
+  assert.deepEqual(select.children.map(option => option.value), ['', 'todo.groceries']);
+  assert.equal(select.value, 'todo.groceries');
+  select.value = '';
+  select.dispatchEvent({ type: 'change' });
+  assert.equal(editor._config.default_todo_entity, undefined);
 });
 
 test('grid card editor offers language overrides and uses the selected language', () => {

@@ -36,6 +36,20 @@ test('preview provides switchable Home Assistant light, dark and scoped theme fi
   assert.match(html, /\.theme-override\s*\{[^}]*--primary-color:/s);
 });
 
+test('preview exposes a synthetic todo list and supports adding shopping items', async () => {
+  const html = await readFile(new URL('local-preview.html', previewRoot), 'utf8');
+  const server = await readFile(new URL('local-preview-server.mjs', previewRoot), 'utf8');
+  assert.match(html, /'todo\.shopping_list':\s*\{/);
+  assert.match(html, /callService: async \(domain, service, service_data, target\)/);
+  assert.match(server, /message\.domain === 'todo' && message\.service === 'get_items'/);
+  assert.match(server, /message\.domain === 'todo' && message\.service === 'add_item'/);
+});
+
+test('preview ignores hidden backup helper directories when loading recipes', async () => {
+  const server = await readFile(new URL('local-preview-server.mjs', previewRoot), 'utf8');
+  assert.match(server, /filter\(entry => entry\.isDirectory\(\) && !entry\.name\.startsWith\('\.'\)\)/);
+});
+
 test('preview serves missing images and favicon without HTTP errors', async t => {
   const port = 4174;
   const server = execFile('node', ['local-preview-server.mjs'], {

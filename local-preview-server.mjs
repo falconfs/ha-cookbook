@@ -12,7 +12,7 @@ const port = Number(process.env.PORT || 4173);
 
 async function recipes() {
   const ids = await readdir(recipeRoot, { withFileTypes: true });
-  return Promise.all(ids.filter(entry => entry.isDirectory()).map(async entry => {
+  return Promise.all(ids.filter(entry => entry.isDirectory() && !entry.name.startsWith('.')).map(async entry => {
     const recipe = JSON.parse(await readFile(join(recipeRoot, entry.name, 'recipe.json'), 'utf8'));
     return {
       id: recipe.id,
@@ -37,6 +37,7 @@ const mealPlan = {
   slots: BUILTIN_SLOT_IDS.map(id => ({ id, kind: 'builtin', enabled: id === 'meal' })),
   entries: [],
 };
+const todoItems = new Map([['todo.shopping_list', []]]);
 let mealPlanSeq = 0;
 
 function slugify(name) {
@@ -51,6 +52,18 @@ function sniffExt(buffer) {
 }
 
 async function service(message) {
+  if (message.domain === 'todo' && message.service === 'get_items') {
+    const entityId = message.target?.entity_id?.[0];
+    return { [entityId]: { items: [...(todoItems.get(entityId) || [])] } };
+  }
+  if (message.domain === 'todo' && message.service === 'add_item') {
+    const entityId = message.target?.entity_id;
+    const item = { summary: message.service_data?.item, status: 'needs_action' };
+    const items = todoItems.get(entityId) || [];
+    items.push(item);
+    todoItems.set(entityId, items);
+    return { ok: true };
+  }
   const id = message.service_data?.recipe_id;
   if (message.service === 'list_recipes') return { recipes: await recipes() };
   if (message.service === 'get_recipe') {

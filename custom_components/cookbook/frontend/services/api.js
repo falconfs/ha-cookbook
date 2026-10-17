@@ -1,5 +1,8 @@
 import { createI18n } from '../i18n/i18n.js';
 
+const TODO_CREATE_ITEM_FEATURE = 1;
+const TODO_DESCRIPTION_FEATURE = 64;
+
 export class CookbookApi {
   constructor(hass, cache, { i18n = createI18n() } = {}) {
     this._hass = hass;
@@ -13,6 +16,40 @@ export class CookbookApi {
 
   setI18n(i18n) {
     this._i18n = i18n;
+  }
+
+  getTodoLists() {
+    return Object.values(this._hass?.states || {})
+      .filter(entity => entity.entity_id?.startsWith('todo.'))
+      .map(entity => ({
+        entityId: entity.entity_id,
+        name: entity.attributes?.friendly_name || entity.entity_id,
+        canCreate: Boolean((entity.attributes?.supported_features || 0) & TODO_CREATE_ITEM_FEATURE),
+        canSetDescription: Boolean((entity.attributes?.supported_features || 0) & TODO_DESCRIPTION_FEATURE),
+      }))
+      .sort((left, right) => left.name.localeCompare(right.name));
+  }
+
+  async getTodoItems(entityId) {
+    const result = await this._hass.callWS({
+      type: 'call_service',
+      domain: 'todo',
+      service: 'get_items',
+      target: { entity_id: [entityId] },
+      service_data: { status: 'needs_action' },
+      return_response: true,
+    });
+    const items = result?.response?.[entityId]?.items;
+    if (!Array.isArray(items)) throw new Error(`Home Assistant returned no to-do items for ${entityId}.`);
+    return items;
+  }
+
+  async addTodoItem(entityId, ingredient, { includeDescription = true } = {}) {
+    const description = [ingredient.amount, ingredient.unit, ingredient.note]
+      .map(value => String(value ?? '').trim()).filter(Boolean).join(' ');
+    const serviceData = { item: ingredient.name };
+    if (includeDescription && description) serviceData.description = description;
+    return this._hass.callService('todo', 'add_item', serviceData, { entity_id: entityId });
   }
 
   _errorMessage(response, fallbackKey) {

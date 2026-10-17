@@ -37,6 +37,7 @@ import {
   scaleQuantityText,
 } from '../services/recipe-scaling.js';
 import { createI18n } from '../i18n/i18n.js';
+import { ShoppingDialog } from './shopping-dialog.js';
 
 let dialogSequence = 0;
 
@@ -113,12 +114,14 @@ export class RecipePopup {
     this._onEdit = typeof actions.onEdit === 'function' ? actions.onEdit : null;
     this._onDelete = typeof actions.onDelete === 'function' ? actions.onDelete : null;
     this._onSaved = typeof actions.onSaved === 'function' ? actions.onSaved : null;
+    this._defaultTodoEntity = actions.defaultTodoEntity || '';
     this._i18n = actions.i18n || createI18n();
     // Inline editor state (shares this dialog).
     this._editorFactory = null;
     this._editor = null;
     this._editorMode = false;
     this._dialog = null;
+    this._shoppingDialog = null;
     this._starRating = null;
     this._currentRecipe = null;
     this._baseYield = null;
@@ -138,6 +141,7 @@ export class RecipePopup {
     this._starRating?.setI18n(i18n);
     this._updateDialogTranslations();
     this._editor?.setI18n(i18n);
+    this._shoppingDialog?.setI18n(i18n);
     if (this._currentRecipe && !this._editorMode) {
       this._populate(this._currentRecipe);
       this._switchTab(activeTab);
@@ -154,6 +158,7 @@ export class RecipePopup {
     this._els.cookedBtn.textContent = t('popup.today_cooked');
     this._els.editBtn.textContent = t('popup.edit_recipe');
     this._els.deleteBtn.textContent = t('popup.delete_recipe');
+    this._els.shoppingBtn.textContent = t('shopping.open');
     this._els.servingsLabel.textContent = t('popup.servings');
     this._els.servingsTarget.setAttribute('aria-label', t('popup.target_servings'));
     this._els.servingsMinus.setAttribute('aria-label', t('popup.fewer_servings'));
@@ -193,6 +198,7 @@ export class RecipePopup {
    */
   async open(recipeId) {
     const generation = ++this._openGeneration;
+    this._shoppingDialog?.close();
     this._showLoading();
     this._dialog.showModal();
 
@@ -212,6 +218,7 @@ export class RecipePopup {
     // Invalidate any in-flight open() so a late response cannot populate
     // (or error into) the closed dialog.
     ++this._openGeneration;
+    this._shoppingDialog?.close();
     if (this._dialog.open) this._dialog.close();
     this._currentRecipe = null;
     this._exitEditor();
@@ -292,6 +299,8 @@ export class RecipePopup {
     // populate nor throw into the torn-down dialog.
     this._destroyed = true;
     ++this._openGeneration;
+    this._shoppingDialog?.destroy();
+    this._shoppingDialog = null;
     this._dialog.remove();
   }
 
@@ -434,6 +443,13 @@ export class RecipePopup {
     deleteBtn.addEventListener('click', () => this._onDeleteClick());
     actions.appendChild(deleteBtn);
 
+    const shoppingBtn = document.createElement('button');
+    shoppingBtn.type = 'button';
+    shoppingBtn.className = 'metro-btn metro-btn--sm metro-actions__shopping';
+    shoppingBtn.textContent = this._i18n.t('shopping.open');
+    shoppingBtn.addEventListener('click', () => this._openShoppingDialog(shoppingBtn));
+    actions.appendChild(shoppingBtn);
+
     const servingsCalculator = document.createElement('div');
     servingsCalculator.className = 'metro-serving-calculator';
     servingsCalculator.hidden = true;
@@ -544,9 +560,19 @@ export class RecipePopup {
       img, imgBg, headerPlaceholder, closeBtn, titleEl, subtitleEl, metaRow, descEl, sourceEl,
       tabs, ingredientsPanel, instructionsPanel, infoPanel, lastCookedEl, cookedBtn,
       servingsCalculator, servingsLabel, servingsMinus, servingsTarget, servingsPlus, actionsError,
-      editBtn, deleteBtn, header, viewContainer, editorHost,
+      editBtn, deleteBtn, shoppingBtn, header, viewContainer, editorHost,
     };
     this._switchTab(this._tabIndex(this._defaultTab));
+  }
+
+  _openShoppingDialog(opener) {
+    if (!this._currentRecipe) return;
+    if (!this._shoppingDialog) {
+      this._shoppingDialog = new ShoppingDialog(
+        this._mount, this._api, this._i18n, this._defaultTodoEntity,
+      );
+    }
+    this._shoppingDialog.open(this._currentRecipe, this._servingScaleFactor(), opener);
   }
 
   // ---------------------------------------------------------------------------
@@ -946,6 +972,7 @@ export class RecipePopup {
   _progressCheckbox(category, index, checked, recipeId) {
     const checkbox = document.createElement('input');
     checkbox.type = 'checkbox';
+    checkbox.className = 'metro-checkbox';
     checkbox.checked = checked;
     checkbox.setAttribute('aria-label', this._i18n.t(
       category === 'ingredient' ? 'popup.ingredient_done' : 'popup.step_done',

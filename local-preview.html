@@ -75,7 +75,12 @@
       const hass = {
         locale: { language: 'de' },
         config: { time_zone: 'Europe/Berlin' },
-        states: {},
+        states: {
+          'todo.shopping_list': {
+            entity_id: 'todo.shopping_list',
+            attributes: { friendly_name: 'Shopping list', supported_features: 65 },
+          },
+        },
         callWS: async message => {
           const response = await fetch('/api/local/service', {
             method: 'POST',
@@ -84,8 +89,16 @@
           });
           return { response: await response.json() };
         },
+        callService: async (domain, service, service_data, target) => {
+          const response = await fetch('/api/local/service', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ domain, service, service_data, target }),
+          });
+          return response.json();
+        },
       };
-      card.setConfig({ columns_mobile: 1, columns_tablet: 2, columns_desktop: 3, default_sort: 'date-desc', recipe_default_tab: 'ingredients', language: previewLanguage });
+      card.setConfig({ columns_mobile: 1, columns_tablet: 2, columns_desktop: 3, default_sort: 'date-desc', recipe_default_tab: 'ingredients', default_todo_entity: 'todo.shopping_list', language: previewLanguage });
       randomCard.setConfig({ duration: '1s', language: previewLanguage });
       calendarCard.setConfig({ week_start: 'monday', show_images: true, layout: 'normal', language: previewLanguage });
       card.hass = hass;

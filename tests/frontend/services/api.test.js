@@ -197,6 +197,75 @@ test('refreshData refreshes recipes and derived categories', async () => {
   });
 });
 
+test('lists todo entities with create and description capabilities', async () => {
+  const { api, calls } = createApi();
+  api.setHass({
+    states: {
+      'todo.groceries': { entity_id: 'todo.groceries', attributes: { friendly_name: 'Groceries', supported_features: 65 } },
+      'light.kitchen': { entity_id: 'light.kitchen', attributes: {} },
+    },
+  });
+
+  assert.deepEqual(api.getTodoLists(), [{
+    entityId: 'todo.groceries',
+    name: 'Groceries',
+    canCreate: true,
+    canSetDescription: true,
+  }]);
+  assert.deepEqual(calls, []);
+});
+
+test('reads open todo items and adds an item with an optional description', async () => {
+  const calls = [];
+  const api = new CookbookApi({
+    callWS: async (message) => {
+      calls.push(message);
+      return { response: { 'todo.groceries': { items: [{ summary: 'Mehl', status: 'needs_action' }] } } };
+    },
+    callService: async (...args) => calls.push(args),
+  }, new FakeCache());
+
+  assert.deepEqual(await api.getTodoItems('todo.groceries'), [
+    { summary: 'Mehl', status: 'needs_action' },
+  ]);
+  await api.addTodoItem('todo.groceries', { name: 'Mehl', amount: '200', unit: 'g', note: '' });
+
+  assert.deepEqual(calls, [
+    {
+      type: 'call_service',
+      domain: 'todo',
+      service: 'get_items',
+      target: { entity_id: ['todo.groceries'] },
+      service_data: { status: 'needs_action' },
+      return_response: true,
+    },
+    ['todo', 'add_item', { item: 'Mehl', description: '200 g' }, { entity_id: 'todo.groceries' }],
+  ]);
+});
+
+test('rejects a malformed todo response instead of treating the list as empty', async () => {
+  const api = new CookbookApi({
+    callWS: async () => ({ response: {} }),
+  }, new FakeCache());
+
+  await assert.rejects(api.getTodoItems('todo.groceries'), /returned no to-do items/);
+});
+
+test('omits the description when the selected list does not support it', async () => {
+  const calls = [];
+  const api = new CookbookApi({
+    callService: async (...args) => calls.push(args),
+  }, new FakeCache());
+
+  await api.addTodoItem('todo.simple', {
+    name: 'Flour', amount: '200', unit: 'g', note: 'sifted',
+  }, { includeDescription: false });
+
+  assert.deepEqual(calls, [[
+    'todo', 'add_item', { item: 'Flour' }, { entity_id: 'todo.simple' },
+  ]]);
+});
+
 test('fetches a recipe image from a URL through the cookbook service', async () => {
   const { api, calls } = createApi([{ response: { image_ext: 'jpg' } }]);
 

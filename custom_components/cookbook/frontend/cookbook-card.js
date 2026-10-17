@@ -943,6 +943,64 @@ function injectMetroShadowStyles(shadowRoot) {
   border-radius: 0;
 }
 
+.metro-shopping-dialog {
+  box-sizing: border-box;
+  width: min(560px, calc(100vw - 32px));
+  max-width: min(560px, calc(100vw - 32px));
+  height: fit-content !important;
+  min-height: 0;
+  max-height: min(520px, calc(100vh - 32px));
+  padding: 24px;
+  overflow: hidden;
+  border-radius: 12px;
+  gap: 12px;
+}
+
+.metro-shopping-dialog .metro-ingredient-list {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.metro-shopping-dialog .metro-ingredient-list__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.metro-shopping-dialog__ingredient {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.metro-shopping-dialog__name {
+  font-weight: 500;
+}
+
+.metro-shopping-dialog__details {
+  margin-left: 10px;
+  color: var(--metro-text-muted);
+  font-size: 0.9em;
+}
+
+.metro-shopping-dialog [role="status"] {
+  color: var(--metro-text-muted);
+}
+
+.metro-shopping-dialog__footer {
+  border-top: 1px solid var(--metro-border);
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  padding-top: 12px;
+}
+
 /* Column flex only while open. The body takes the remaining height and scrolls
    as one surface, including the image header. Applying flex unconditionally
    would override the browser default that hides a closed dialog. */
@@ -1294,11 +1352,11 @@ function injectMetroShadowStyles(shadowRoot) {
   font-weight: 500;
 }
 
-.metro-step-list__content input[type="checkbox"] {
+.metro-checkbox {
   appearance: none;
   -webkit-appearance: none;
   background: var(--metro-surface);
-  border: 2px solid var(--metro-border);
+  border: 2px solid var(--metro-text-muted);
   border-radius: 0;
   box-sizing: border-box;
   cursor: pointer;
@@ -1310,21 +1368,21 @@ function injectMetroShadowStyles(shadowRoot) {
   width: 16px;
 }
 
-.metro-step-list__content input[type="checkbox"]:hover {
+.metro-checkbox:hover {
   border-color: var(--metro-accent);
 }
 
-.metro-step-list__content input[type="checkbox"]:focus-visible {
+.metro-checkbox:focus-visible {
   outline: 2px solid var(--metro-accent);
   outline-offset: 2px;
 }
 
-.metro-step-list__content input[type="checkbox"]:checked {
+.metro-checkbox:checked {
   background: var(--metro-accent);
   border-color: var(--metro-accent);
 }
 
-.metro-step-list__content input[type="checkbox"]:checked::after {
+.metro-checkbox:checked::after {
   border-bottom: 2px solid var(--metro-surface);
   border-right: 2px solid var(--metro-surface);
   content: '';
@@ -1334,6 +1392,10 @@ function injectMetroShadowStyles(shadowRoot) {
   top: 1px;
   transform: rotate(45deg);
   width: 4px;
+}
+
+.metro-checkbox:disabled {
+  cursor: not-allowed;
 }
 
 .metro-step-list__text {
@@ -1976,6 +2038,7 @@ class CookbookCard extends HTMLElement {
         onDelete: recipe => this._deleteRecipe(recipe),
         onSaved: () => this._refreshAfterCrud(),
         i18n: this._i18n,
+        defaultTodoEntity: this._config?.default_todo_entity,
       }
     );
     // The editor lives inside the recipe dialog: it renders into a host element
@@ -2186,6 +2249,7 @@ class CookbookCard extends HTMLElement {
       default_sort: 'date-desc',
       new_banner_days: 30,
       recipe_default_tab: 'ingredients',
+      default_todo_entity: '',
     };
   }
 
@@ -2211,7 +2275,10 @@ class CookbookCardEditor extends HTMLElement {
     this._i18n = createCardI18n(value, this._config);
     if (!this._built) this._render();
     else if (previousLocale !== this._i18n.locale) this._renderPreservingFocus();
-    else this._refreshAiOptions();
+    else {
+      this._refreshAiOptions();
+      this._refreshTodoOptions();
+    }
   }
 
   setConfig(config) {
@@ -2276,6 +2343,7 @@ class CookbookCardEditor extends HTMLElement {
       days: t('card_editor.new_banner_days'),
       tab: t('card_editor.default_tab'),
       language: t('card_editor.language'),
+      todoList: t('card_editor.default_todo_list'),
     };
     const options = {
       size: [
@@ -2309,6 +2377,7 @@ class CookbookCardEditor extends HTMLElement {
       sort: t('card_editor.hint_default_sort'),
       tab: t('card_editor.hint_default_tab'),
       ai: t('card_editor.hint_ai_task'),
+      todoList: t('card_editor.hint_default_todo_list'),
     };
 
     this.shadowRoot.innerHTML = '';
@@ -2331,9 +2400,53 @@ class CookbookCardEditor extends HTMLElement {
     form.appendChild(this._select('default_sort', labels.sort, options.sort, hints.sort));
     form.appendChild(this._select('recipe_default_tab', labels.tab, options.tab, hints.tab));
     form.appendChild(this._select('language', labels.language, options.language));
+    form.appendChild(this._todoListField(labels.todoList, hints.todoList));
     form.appendChild(this._aiEntityField('ai_task_entity', t('editor.ai_task_entity'), hints.ai));
     this.shadowRoot.appendChild(form);
     this._refreshAiOptions();
+    this._refreshTodoOptions();
+  }
+
+  _todoListField(label, hint) {
+    const row = document.createElement('div');
+    row.className = 'row';
+    const labelElement = document.createElement('label');
+    labelElement.textContent = label;
+    const select = document.createElement('select');
+    select.name = 'default_todo_entity';
+    select.addEventListener('change', () => this._onControlChange('default_todo_entity', select.value, false));
+    labelElement.appendChild(select);
+    row.appendChild(labelElement);
+    if (hint) {
+      const hintEl = document.createElement('div');
+      hintEl.className = 'row__hint';
+      hintEl.textContent = hint;
+      row.appendChild(hintEl);
+    }
+    this._controls.default_todo_entity = select;
+    return row;
+  }
+
+  _refreshTodoOptions() {
+    const select = this._controls.default_todo_entity;
+    if (!select) return;
+    const selected = this._config.default_todo_entity || '';
+    select.innerHTML = '';
+    const empty = document.createElement('option');
+    empty.value = '';
+    empty.textContent = this._i18n.t('card_editor.no_default_todo_list');
+    select.appendChild(empty);
+    Object.values(this._hass?.states || {})
+      .filter(entity => entity.entity_id?.startsWith('todo.'))
+      .sort((left, right) => (left.attributes?.friendly_name || left.entity_id)
+        .localeCompare(right.attributes?.friendly_name || right.entity_id))
+      .forEach((entity) => {
+        const option = document.createElement('option');
+        option.value = entity.entity_id;
+        option.textContent = entity.attributes?.friendly_name || entity.entity_id;
+        select.appendChild(option);
+      });
+    select.value = selected;
   }
 
   /** AI entity field: a text input with a datalist of available ai_task.*
