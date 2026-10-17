@@ -136,6 +136,31 @@ test('grid card delegates to the shared Metro shadow style injection', () => {
   assert.match(randomCardSource, /injectMetroShadowStyles\(this\.shadowRoot\)/);
 });
 
+test('maps live inherited Home Assistant theme variables into the shared card tokens', () => {
+  assert.doesNotMatch(source, /getComputedStyle\(document\.documentElement\)/);
+  assert.doesNotMatch(source, /const haVars\s*=/);
+  assert.match(source, /--metro-bg:\s*var\(--primary-background-color,/);
+  assert.match(source, /--metro-surface:\s*var\(--card-background-color,/);
+  assert.match(source, /--metro-text:\s*var\(--primary-text-color,/);
+  assert.match(source, /--metro-text-inverse:\s*var\(--text-primary-color,/);
+  assert.match(source, /--metro-accent:\s*var\(--primary-color,/);
+  assert.ok(source.includes('--metro-accent: var(--primary-color, #0078d7);'));
+  assert.ok(source.includes('--metro-success: var(--success-color, #107c10);'));
+  assert.ok(source.includes('--metro-danger: var(--error-color, #b71c1c);'));
+  assert.match(source, /\.metro-tile__name\s*\{[^}]*color:\s*#ffffff;/s);
+  assert.ok(source.includes('.cal-tile__note { color: rgba(255, 255, 255, 0.75);'));
+});
+
+test('category tile palette uses Home Assistant colors instead of fixed Metro colors', () => {
+  const paletteStart = source.indexOf('.metro-tile--color-0');
+  const paletteEnd = source.indexOf('Base Layout', paletteStart);
+  const palette = source.slice(paletteStart, paletteEnd);
+  assert.ok(palette, 'theme-aware category palette exists');
+  assert.equal([...palette.matchAll(/\.metro-tile--color-\d+\s*\{/g)].length, 10);
+  assert.equal([...palette.matchAll(/--tile-color:\s*var\(--[a-z-]+/g)].length, 10);
+  assert.doesNotMatch(palette, /#[\da-f]{3,8}\b/i);
+});
+
 test('random card CSS is card-scoped and does not restyle the grid card', () => {
   assert.match(source, /\.cookbook-random-card \{/);
   assert.match(source, /\.cookbook-random-card__view \.metro-btn--next \{/);

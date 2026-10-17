@@ -5,7 +5,55 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Cookbook Card Local Preview</title>
     <style>
-      body { margin: 0; padding: 24px; background: #111827; color: #f9fafb; font-family: system-ui, sans-serif; }
+      :root {
+        color-scheme: light;
+        --primary-color: #3367d6;
+        --accent-color: #e67e22;
+        --primary-background-color: #fafafa;
+        --secondary-background-color: #eeeeee;
+        --card-background-color: #ffffff;
+        --primary-text-color: #212121;
+        --secondary-text-color: #666666;
+        --text-primary-color: #ffffff;
+        --divider-color: rgba(0, 0, 0, .18);
+        --success-color: #2e7d32;
+        --info-color: #0288d1;
+        --warning-color: #ed6c02;
+        --error-color: #d32f2f;
+        --state-active-color: #f9a825;
+        --state-icon-color: #607d8b;
+        --dark-primary-color: #1746a2;
+        --light-primary-color: #90caf9;
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --primary-color: #90caf9;
+        --accent-color: #ffb74d;
+        --primary-background-color: #111111;
+        --secondary-background-color: #282828;
+        --card-background-color: #1c1c1c;
+        --primary-text-color: #e1e1e1;
+        --secondary-text-color: #b0b0b0;
+        --text-primary-color: #111111;
+        --divider-color: rgba(225, 225, 225, .2);
+        --success-color: #81c784;
+        --info-color: #4fc3f7;
+        --warning-color: #ffb74d;
+        --error-color: #ef9a9a;
+        --state-active-color: #ffd54f;
+        --state-icon-color: #90a4ae;
+        --dark-primary-color: #64b5f6;
+        --light-primary-color: #bbdefb;
+      }
+      :root[data-theme="custom"] {
+        --primary-color: #8e24aa;
+        --accent-color: #d81b60;
+      }
+      .theme-override {
+        --primary-color: #00897b;
+        --accent-color: #f4511e;
+      }
+      body { margin: 0; padding: 24px; background: var(--primary-background-color); color: var(--primary-text-color); font-family: system-ui, sans-serif; }
       main { display: grid; gap: 24px; max-width: 1440px; margin: 0 auto; }
       section { display: grid; gap: 8px; }
       h1 { margin: 0; font-size: 1.25rem; }

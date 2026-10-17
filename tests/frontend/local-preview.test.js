@@ -28,6 +28,14 @@ test('preview accepts a language override through the lang query parameter', asy
   assert.equal((html.match(/language: previewLanguage/g) || []).length, 3);
 });
 
+test('preview provides switchable Home Assistant light, dark and scoped theme fixtures', async () => {
+  const html = await readFile(new URL('local-preview.html', previewRoot), 'utf8');
+  assert.match(html, /--primary-background-color:/);
+  assert.match(html, /data-theme=["']dark["']/);
+  assert.match(html, /data-theme=["']custom["']/);
+  assert.match(html, /\.theme-override\s*\{[^}]*--primary-color:/s);
+});
+
 test('preview serves missing images and favicon without HTTP errors', async t => {
   const port = 4174;
   const server = execFile('node', ['local-preview-server.mjs'], {

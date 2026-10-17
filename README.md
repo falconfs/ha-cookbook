@@ -39,6 +39,11 @@ one or more of the card types below to a dashboard.
 
 ## Cards
 
+Card surfaces, text, accents and category tile colors follow the active Home
+Assistant theme, including light/dark mode and theme changes while the
+dashboard is open. Optional theme colors fall back to neutral defaults when
+Home Assistant does not provide them.
+
 ### Recipe collection
 
 ```yaml

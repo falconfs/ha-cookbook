@@ -42,91 +42,48 @@ function browserI18n() {
 // ─── LitElement bootstrap (same pattern as rssfeed-metro-tile) ──────────────
 const _lit = window.LitElement;
 
-// Shared Metro Shadow DOM stylesheet for both card elements: bridges HA
-// theme variables into custom properties and appends the full Metro CSS
+// Shared Metro Shadow DOM stylesheet for all card elements: maps inherited HA
+// theme variables into Metro tokens and appends the full Metro CSS
 // (tokens, tiles, buttons, dialogs). Extracted from CookbookCard so the
 // random card reuses it without duplicating the template.
 function injectMetroShadowStyles(shadowRoot) {
-    // Bridge HA theme CSS variables into the Shadow DOM
-    // Shadow DOM does not inherit custom properties from document automatically
-    // unless they are set on :host or the shadow root element.
-    const docStyle = getComputedStyle(document.documentElement);
-    const haVars = [
-      '--primary-color', '--accent-color',
-      '--primary-background-color', '--secondary-background-color',
-      '--card-background-color', '--ha-card-background',
-      '--primary-text-color', '--secondary-text-color', '--disabled-text-color',
-      '--divider-color', '--sidebar-background-color',
-      '--error-color', '--warning-color', '--success-color', '--info-color',
-      '--dark-primary-color', '--light-primary-color',
-      '--mdc-theme-primary', '--mdc-theme-surface',
-    ];
-    const inherited = haVars
-      .map(v => { const val = docStyle.getPropertyValue(v).trim(); return val ? `  ${v}: ${val};` : ''; })
-      .filter(Boolean)
-      .join('\n');
-
-    // Also derive metro vars directly on :host so dialog + other elements inherit them
-    const surface = docStyle.getPropertyValue('--card-background-color').trim()
-                 || docStyle.getPropertyValue('--ha-card-background').trim()
-                 || '#16213e';
-    const surfaceRaised = docStyle.getPropertyValue('--secondary-background-color').trim() || '#0f3460';
-    const bg     = docStyle.getPropertyValue('--primary-background-color').trim() || '#1a1a2e';
-    const text   = docStyle.getPropertyValue('--primary-text-color').trim() || '#ffffff';
-    const muted  = docStyle.getPropertyValue('--secondary-text-color').trim() || '#8888aa';
-    const accent = docStyle.getPropertyValue('--primary-color').trim() || '#0078d7';
-    const border = docStyle.getPropertyValue('--divider-color').trim() || '#2a2a4a';
-    const success = docStyle.getPropertyValue('--success-color').trim() || '#107c10';
-    const danger  = docStyle.getPropertyValue('--error-color').trim() || '#e81123';
-    const warning = docStyle.getPropertyValue('--warning-color').trim() || '#ffa600';
-
-    const metroVars = [
-      `  --metro-bg: ${bg}`,
-      `  --metro-surface: ${surface}`,
-      `  --metro-surface-raised: ${surfaceRaised}`,
-      `  --metro-text: ${text}`,
-      `  --metro-text-muted: ${muted}`,
-      `  --metro-text-inverse: ${bg}`,
-      `  --metro-accent: ${accent}`,
-      `  --metro-accent-hover: ${docStyle.getPropertyValue('--light-primary-color').trim() || '#106ebe'}`,
-      `  --metro-accent-active: ${docStyle.getPropertyValue('--dark-primary-color').trim() || '#005a9e'}`,
-      `  --metro-border: ${border}`,
-      `  --metro-success: ${success}`,
-      `  --metro-success-hover: #0d6b0d`,
-      `  --metro-danger: ${danger}`,
-      `  --metro-warning: ${warning}`,
-      `  --metro-overlay: rgba(0,0,0,0.75)`,
-      `  --metro-tile-overlay: rgba(0,0,0,0.45)`,
-      `  --metro-dialog-shadow: 0 8px 32px rgba(0,0,0,0.5)`,
-    ].join(';\n');
-
-    const varBridge = `:host {\n${inherited}\n${metroVars}\n}\n`;
-
     const style = document.createElement('style');
-    style.textContent = varBridge + `/* =============================================================================
+    style.textContent = `:host {
+  --metro-bg: var(--primary-background-color, #f5f5f5);
+  --metro-surface: var(--card-background-color, var(--ha-card-background, #ffffff));
+  --metro-surface-raised: var(--secondary-background-color, var(--primary-background-color, #f5f5f5));
+  --metro-text: var(--primary-text-color, #212121);
+  --metro-text-muted: var(--secondary-text-color, var(--disabled-text-color, #727272));
+  --metro-text-inverse: var(--text-primary-color, #ffffff);
+  --metro-accent: var(--primary-color, #0078d7);
+  --metro-accent-active: var(--dark-primary-color, var(--primary-color, #0078d7));
+  --metro-border: var(--divider-color, var(--outline-color, rgba(0, 0, 0, 0.12)));
+  --metro-success: var(--success-color, #107c10);
+  --metro-danger: var(--error-color, #b71c1c);
+  --metro-warning: var(--warning-color, #ffa600);
+  --metro-overlay: rgba(0, 0, 0, 0.75);
+  --metro-dialog-shadow: 0 8px 32px var(--shadow-color, rgba(0, 0, 0, 0.5));
+}
+
+` + `/* =============================================================================
    Metro Design System — Cookbook Card
    Windows Metro / Fluent Design inspired
    No inline styles — all visual state via CSS classes
    ============================================================================= */
 
 /* -----------------------------------------------------------------------------
-   CSS Custom Properties (Theme Tokens)
-   Applied via .metro-dark / .metro-light on the root element
+   Theme-aware category colors — assigned by category hash
    ----------------------------------------------------------------------------- */
-
-/* Theme tokens set on :host via JS (_injectShadowStyles) — no static values here */
-
-/* Metro category color palette — assigned by category hash */
-.metro-tile--color-0  { --tile-color: #0078d7; } /* Blau       */
-.metro-tile--color-1  { --tile-color: #107c10; } /* Grün       */
-.metro-tile--color-2  { --tile-color: #5c2d91; } /* Lila       */
-.metro-tile--color-3  { --tile-color: #ca5010; } /* Orange     */
-.metro-tile--color-4  { --tile-color: #e81123; } /* Rot        */
-.metro-tile--color-5  { --tile-color: #008299; } /* Türkis     */
-.metro-tile--color-6  { --tile-color: #00b294; } /* Grün-Blau  */
-.metro-tile--color-7  { --tile-color: #bad80a; } /* Lime       */
-.metro-tile--color-8  { --tile-color: #ff8c00; } /* Amber      */
-.metro-tile--color-9  { --tile-color: #ec008c; } /* Magenta    */
+.metro-tile--color-0 { --tile-color: var(--primary-color, var(--metro-accent)); }
+.metro-tile--color-1 { --tile-color: var(--accent-color, var(--metro-accent)); }
+.metro-tile--color-2 { --tile-color: var(--success-color, var(--metro-accent)); }
+.metro-tile--color-3 { --tile-color: var(--info-color, var(--metro-accent)); }
+.metro-tile--color-4 { --tile-color: var(--warning-color, var(--metro-accent)); }
+.metro-tile--color-5 { --tile-color: var(--error-color, var(--metro-accent)); }
+.metro-tile--color-6 { --tile-color: var(--state-active-color, var(--metro-accent)); }
+.metro-tile--color-7 { --tile-color: var(--state-icon-color, var(--metro-accent)); }
+.metro-tile--color-8 { --tile-color: var(--dark-primary-color, var(--metro-accent)); }
+.metro-tile--color-9 { --tile-color: var(--light-primary-color, var(--metro-accent)); }
 
 /* -----------------------------------------------------------------------------
    Base Layout
@@ -231,11 +188,11 @@ function injectMetroShadowStyles(shadowRoot) {
 
 .metro-btn--accent {
   background: var(--metro-accent);
-  color: #ffffff;
+  color: var(--metro-text-inverse);
 }
 
 .metro-btn--accent:hover {
-  background: var(--metro-accent-hover);
+  filter: brightness(1.08);
 }
 
 .metro-btn--accent:active {
@@ -244,16 +201,16 @@ function injectMetroShadowStyles(shadowRoot) {
 
 .metro-btn--success {
   background: var(--metro-success);
-  color: #ffffff;
+  color: var(--metro-text-inverse);
 }
 
 .metro-btn--success:hover {
-  background: var(--metro-success-hover);
+  filter: brightness(1.08);
 }
 
 .metro-btn--danger {
   background: var(--metro-danger);
-  color: #ffffff;
+  color: var(--metro-text-inverse);
 }
 
 .metro-btn--icon {
@@ -375,7 +332,7 @@ function injectMetroShadowStyles(shadowRoot) {
   padding: 8px;
 }
 
-/* Title — always white, always readable via gradient */
+/* White title text stays readable over the dark image/placeholder gradient. */
 .metro-tile__name {
   font-size: 12px;
   font-weight: 700;
@@ -533,7 +490,7 @@ function injectMetroShadowStyles(shadowRoot) {
 
 .metro-form-viewswitch__tab--active {
   background: var(--metro-accent);
-  color: #ffffff;
+  color: var(--metro-text-inverse);
 }
 
 /* JSON editor */
@@ -867,7 +824,7 @@ function injectMetroShadowStyles(shadowRoot) {
   left: 0;
   z-index: 3;
   background: var(--metro-accent);
-  color: #ffffff;
+  color: var(--metro-text-inverse);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 1px;
@@ -939,7 +896,7 @@ function injectMetroShadowStyles(shadowRoot) {
   gap: 8px;
   padding: 6px 12px;
   background: var(--metro-accent);
-  color: #ffffff;
+  color: var(--metro-text-inverse);
   font-size: 11px;
   font-weight: 500;
   text-transform: uppercase;
@@ -1183,7 +1140,7 @@ function injectMetroShadowStyles(shadowRoot) {
 
 .metro-chip--accent {
   background: var(--metro-accent);
-  color: #ffffff;
+  color: var(--metro-text-inverse);
 }
 
 /* -----------------------------------------------------------------------------
@@ -1492,7 +1449,7 @@ function injectMetroShadowStyles(shadowRoot) {
 
 .metro-btn--cooked[data-cooked="true"] {
   background: var(--metro-success);
-  color: #ffffff;
+  color: var(--metro-text-inverse);
   border-color: var(--metro-success);
 }
 
@@ -1519,7 +1476,7 @@ function injectMetroShadowStyles(shadowRoot) {
 
 .metro-rating__star:hover,
 .metro-rating__star--active {
-  color: #ffd700;
+  color: var(--metro-warning);
 }
 
 .metro-rating__star:hover {
@@ -1710,7 +1667,7 @@ function injectMetroShadowStyles(shadowRoot) {
 
 .cookbook-random-card__view .metro-btn--next:hover {
   background: var(--metro-accent);
-  color: #ffffff;
+  color: var(--metro-text-inverse);
 }
 
 .cookbook-random-card__view .metro-btn--next:active {
@@ -1785,8 +1742,9 @@ function injectMetroShadowStyles(shadowRoot) {
   position: absolute; inset: auto 0 0 0; padding: 4px 6px; background: rgba(0,0,0,.62);
   display: flex; flex-direction: column; gap: 2px;
 }
+/* White image-overlay text is intentional; the dark overlay supplies contrast. */
 .cal-tile__name { color: #fff; font-size: 12px; font-weight: 600; line-height: 1.2; }
-.cal-tile__note { color: var(--metro-text-muted); font-size: 10px; line-height: 1.2; }
+.cal-tile__note { color: rgba(255, 255, 255, 0.75); font-size: 10px; line-height: 1.2; }
 .cal-tile--text {
   aspect-ratio: auto; display: flex; flex-direction: column; justify-content: center;
   padding: 10px 8px; border: 1px solid var(--metro-border); cursor: default;
