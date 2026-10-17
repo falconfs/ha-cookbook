@@ -4,6 +4,54 @@ import {
   prepareShoppingIngredients,
 } from '../services/recipe-shopping.js';
 
+export function createShoppingCartIcon() {
+  const namespace = 'http://www.w3.org/2000/svg';
+  const icon = document.createElementNS(namespace, 'svg');
+  icon.setAttribute('class', 'metro-shopping-cart-icon');
+  icon.setAttribute('width', '1.25em');
+  icon.setAttribute('height', '1.25em');
+  icon.setAttribute('aria-hidden', 'true');
+  icon.setAttribute('viewBox', '0 0 24 24');
+  icon.setAttribute('fill', 'none');
+  icon.setAttribute('focusable', 'false');
+
+  const paths = [
+    {
+      d: 'M4 4H5.62563C6.193 4 6.47669 4 6.70214 4.12433C6.79511 4.17561 6.87933 4.24136 6.95162 4.31912C7.12692 4.50769 7.19573 4.7829 7.33333 5.33333L7.51493 6.05972C7.616 6.46402 7.66654 6.66617 7.74455 6.83576C8.01534 7.42449 8.5546 7.84553 9.19144 7.96546C9.37488 8 9.58326 8 10 8V8',
+      lineJoin: null,
+    },
+    {
+      d: 'M18 17H7.55091C7.40471 17 7.33162 17 7.27616 16.9938C6.68857 16.928 6.28605 16.3695 6.40945 15.7913C6.42109 15.7367 6.44421 15.6674 6.49044 15.5287V15.5287C6.54177 15.3747 6.56743 15.2977 6.59579 15.2298C6.88607 14.5342 7.54277 14.0608 8.29448 14.0054C8.3679 14 8.44906 14 8.61137 14H14',
+      lineJoin: 'round',
+    },
+    {
+      d: 'M14.5279 14H10.9743C9.75838 14 9.15042 14 8.68147 13.7246C8.48343 13.6083 8.30689 13.4588 8.15961 13.2825C7.81087 12.8652 7.71092 12.2655 7.51103 11.0662C7.30849 9.85093 7.20722 9.2433 7.44763 8.79324C7.54799 8.60536 7.68722 8.44101 7.85604 8.31113C8.26045 8 8.87646 8 10.1085 8H16.7639C18.2143 8 18.9395 8 19.2326 8.47427C19.5257 8.94854 19.2014 9.59717 18.5528 10.8944L18.1056 11.7889C17.5677 12.8647 17.2987 13.4026 16.8154 13.7013C16.3321 14 15.7307 14 14.5279 14Z',
+      lineJoin: 'round',
+    },
+  ];
+
+  paths.forEach(({ d, lineJoin }) => {
+    const path = document.createElementNS(namespace, 'path');
+    path.setAttribute('d', d);
+    path.setAttribute('stroke', 'currentColor');
+    path.setAttribute('stroke-width', '1');
+    path.setAttribute('stroke-linecap', 'round');
+    if (lineJoin) path.setAttribute('stroke-linejoin', lineJoin);
+    icon.appendChild(path);
+  });
+
+  [[17, 20], [9, 20]].forEach(([cx, cy]) => {
+    const wheel = document.createElementNS(namespace, 'circle');
+    wheel.setAttribute('cx', String(cx));
+    wheel.setAttribute('cy', String(cy));
+    wheel.setAttribute('r', '1');
+    wheel.setAttribute('fill', 'currentColor');
+    icon.appendChild(wheel);
+  });
+
+  return icon;
+}
+
 export class ShoppingDialog {
   constructor(mount, api, i18n, defaultEntityId = '') {
     this._mount = mount;
@@ -50,7 +98,7 @@ export class ShoppingDialog {
 
   setI18n(i18n) {
     this._i18n = i18n;
-    this._title.textContent = i18n.t('shopping.title');
+    this._titleLabel.textContent = i18n.t('shopping.title');
     this._close.textContent = i18n.t('common.close');
     this._selectedButton.textContent = i18n.t('shopping.add_selected');
     this._allButton.textContent = i18n.t('shopping.add_all');
@@ -62,7 +110,10 @@ export class ShoppingDialog {
     this._dialog = document.createElement('dialog');
     this._dialog.className = 'metro-dialog metro-shopping-dialog';
     this._title = document.createElement('h2');
-    this._title.textContent = t('shopping.title');
+    this._titleLabel = document.createElement('span');
+    this._titleLabel.className = 'metro-shopping-dialog__title';
+    this._titleLabel.textContent = t('shopping.title');
+    this._title.append(createShoppingCartIcon(), this._titleLabel);
     this._select = document.createElement('select');
     this._select.setAttribute('aria-label', t('shopping.target_list'));
     this._select.addEventListener('change', () => {

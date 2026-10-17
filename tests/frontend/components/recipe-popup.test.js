@@ -161,7 +161,16 @@ function matchesSelector(element, selector) {
 }
 
 function createDocument() {
-  return { createElement: (tagName) => new FakeElement(tagName) };
+  return {
+    createElement: (tagName) => new FakeElement(tagName),
+    createElementNS: (_namespace, tagName) => {
+      const element = new FakeElement(tagName);
+      Object.defineProperty(element, 'className', {
+        get: () => ({ baseVal: element.getAttribute('class') || '' }),
+      });
+      return element;
+    },
+  };
 }
 
 function createApi() {
@@ -233,10 +242,28 @@ test('scrolls the recipe image together with the dialog content', () => {
 test('opens a separate shopping dialog from the recipe actions', () => {
   const { mount, popup } = createPopup();
 
+  const shoppingButton = popup._els.shoppingBtn;
+  const buttonIcon = shoppingButton.children[0];
+  assert.equal(buttonIcon?.tagName, 'SVG');
+  assert.equal(buttonIcon?.getAttribute('class'), 'metro-shopping-cart-icon');
+  assert.equal(buttonIcon?.getAttribute('viewBox'), '0 0 24 24');
+  assert.equal(shoppingButton.children[0]?.getAttribute('aria-hidden'), 'true');
+  assert.equal(buttonIcon?.querySelector('path')?.getAttribute('stroke-width'), '1');
+  assert.equal(buttonIcon?.querySelectorAll('path').length, 3);
+  assert.equal(buttonIcon?.querySelectorAll('circle').length, 2);
+  assert.equal(shoppingButton.children[1]?.className, 'metro-actions__shopping-label');
+
   popup._els.shoppingBtn.click();
 
   assert.equal(popup._dialog.open, false);
   assert.equal(popup._shoppingDialog._dialog.open, true);
+  assert.equal(popup._shoppingDialog._title.children[0]?.tagName, 'SVG');
+  assert.equal(popup._shoppingDialog._title.children[0]?.getAttribute('class'), 'metro-shopping-cart-icon');
+  assert.equal(popup._shoppingDialog._title.children[0]?.getAttribute('aria-hidden'), 'true');
+  assert.equal(
+    popup._shoppingDialog._title.children[1]?.textContent,
+    popup._shoppingDialog._i18n.t('shopping.title'),
+  );
   assert.equal(mount.children.length, 2);
 });
 

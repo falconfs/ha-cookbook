@@ -229,6 +229,18 @@ function injectMetroShadowStyles(shadowRoot) {
   font-size: 11px;
 }
 
+.metro-actions__shopping {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.metro-shopping-cart-icon {
+  flex: 0 0 auto;
+  font-size: 1.25em;
+  line-height: 1;
+}
+
 /* -----------------------------------------------------------------------------
    Recipe Grid
    ----------------------------------------------------------------------------- */
@@ -954,6 +966,12 @@ function injectMetroShadowStyles(shadowRoot) {
   overflow: hidden;
   border-radius: 12px;
   gap: 12px;
+}
+
+.metro-shopping-dialog > h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .metro-shopping-dialog .metro-ingredient-list {

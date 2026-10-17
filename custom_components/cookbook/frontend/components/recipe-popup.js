@@ -37,7 +37,7 @@ import {
   scaleQuantityText,
 } from '../services/recipe-scaling.js';
 import { createI18n } from '../i18n/i18n.js';
-import { ShoppingDialog } from './shopping-dialog.js';
+import { createShoppingCartIcon, ShoppingDialog } from './shopping-dialog.js';
 
 let dialogSequence = 0;
 
@@ -158,7 +158,7 @@ export class RecipePopup {
     this._els.cookedBtn.textContent = t('popup.today_cooked');
     this._els.editBtn.textContent = t('popup.edit_recipe');
     this._els.deleteBtn.textContent = t('popup.delete_recipe');
-    this._els.shoppingBtn.textContent = t('shopping.open');
+    this._els.shoppingLabel.textContent = t('shopping.open');
     this._els.servingsLabel.textContent = t('popup.servings');
     this._els.servingsTarget.setAttribute('aria-label', t('popup.target_servings'));
     this._els.servingsMinus.setAttribute('aria-label', t('popup.fewer_servings'));
@@ -446,7 +446,10 @@ export class RecipePopup {
     const shoppingBtn = document.createElement('button');
     shoppingBtn.type = 'button';
     shoppingBtn.className = 'metro-btn metro-btn--sm metro-actions__shopping';
-    shoppingBtn.textContent = this._i18n.t('shopping.open');
+    const shoppingLabel = document.createElement('span');
+    shoppingLabel.className = 'metro-actions__shopping-label';
+    shoppingLabel.textContent = this._i18n.t('shopping.open');
+    shoppingBtn.append(createShoppingCartIcon(), shoppingLabel);
     shoppingBtn.addEventListener('click', () => this._openShoppingDialog(shoppingBtn));
     actions.appendChild(shoppingBtn);
 
@@ -560,7 +563,7 @@ export class RecipePopup {
       img, imgBg, headerPlaceholder, closeBtn, titleEl, subtitleEl, metaRow, descEl, sourceEl,
       tabs, ingredientsPanel, instructionsPanel, infoPanel, lastCookedEl, cookedBtn,
       servingsCalculator, servingsLabel, servingsMinus, servingsTarget, servingsPlus, actionsError,
-      editBtn, deleteBtn, shoppingBtn, header, viewContainer, editorHost,
+      editBtn, deleteBtn, shoppingBtn, shoppingLabel, header, viewContainer, editorHost,
     };
     this._switchTab(this._tabIndex(this._defaultTab));
   }

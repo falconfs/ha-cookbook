@@ -41,6 +41,10 @@ test('exposes a default to-do list in the Cookbook card visual editor and popup'
   assert.match(source, /defaultTodoEntity: this\._config\?\.default_todo_entity/);
 });
 
+test('shopping dialog aligns its icon and heading in one row', () => {
+  assert.match(source, /\.metro-shopping-dialog > h2\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;[^}]*gap:\s*8px;/s);
+});
+
 test('recipe and shopping checkboxes share a visible central checkbox style', () => {
   assert.match(source, /\.metro-checkbox\s*\{[^}]*border:\s*2px solid var\(--metro-text-muted\)/s);
   assert.match(source, /\.metro-checkbox:checked\s*\{/);
@@ -506,6 +510,7 @@ globalThis.HTMLElement = FakeHTMLElement;
 globalThis.ResizeObserver = FakeResizeObserver;
 globalThis.document = {
   createElement: (tagName) => new FakeElement(tagName),
+  createElementNS: (_namespace, tagName) => new FakeElement(tagName),
   documentElement: new FakeElement('html'),
   activeElement: null,
 };
