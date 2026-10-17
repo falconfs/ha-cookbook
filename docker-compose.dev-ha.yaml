@@ -1,0 +1,13 @@
+services:
+  homeassistant:
+    container_name: cookbook-dev-homeassistant
+    image: ${HA_IMAGE:-homeassistant/home-assistant:stable}
+    restart: unless-stopped
+    stop_grace_period: 60s
+    ports:
+      - 127.0.0.1:8124:8123
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+    volumes:
+      - ./.dev/ha/config:/config
+      - ./custom_components/cookbook:/config/custom_components/cookbook:ro

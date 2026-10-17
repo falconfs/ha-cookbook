@@ -7,8 +7,13 @@
   "scripts": {
     "validate": "tsx validate-recipes.ts",
     "dev": "node local-preview-server.mjs",
+    "dev:ha": "node scripts/dev-ha.js start",
+    "dev:ha:stop": "node scripts/dev-ha.js stop",
+    "dev:ha:reset": "node scripts/dev-ha.js reset",
+    "dev:ha:logs": "node scripts/dev-ha.js logs",
+    "dev:ha:status": "node scripts/dev-ha.js status",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/frontend/*.test.js tests/frontend/components/*.test.js tests/frontend/services/*.test.js && npm run test:release",
+    "test": "node --test tests/dev-ha.test.js tests/frontend/*.test.js tests/frontend/components/*.test.js tests/frontend/services/*.test.js && npm run test:release",
     "test:release": "tsx --test tests/release/*.test.ts",
     "release:preview": "tsx scripts/release.ts --preview",
     "release": "tsx scripts/release.ts --publish"

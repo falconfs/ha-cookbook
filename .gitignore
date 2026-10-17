@@ -4,6 +4,7 @@ node_modules/
 __pycache__/
 .pytest_cache/
 .coverage
+/.dev/
 
 # HA-checkout planning history copied only for local migration context.
 docs/planings/
