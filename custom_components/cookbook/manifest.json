@@ -1,13 +1,19 @@
 {
   "domain": "cookbook",
   "name": "Cookbook",
-  "after_dependencies": ["frontend"],
-  "codeowners": ["@falconfs"],
+  "after_dependencies": [
+    "frontend"
+  ],
+  "codeowners": [
+    "@falconfs"
+  ],
   "config_flow": true,
-  "dependencies": ["http"],
+  "dependencies": [
+    "http"
+  ],
   "documentation": "https://github.com/falconfs/ha-cookbook",
   "integration_type": "service",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/falconfs/ha-cookbook/issues",
-  "version": "1.0.0"
+  "version": "1.1.0"
 }

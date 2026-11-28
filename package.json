@@ -1,6 +1,6 @@
 {
   "name": "ha-cookbook",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Recipe JSON schema (Zod) and validator for the cookbook-card. Tooling only; not part of the card bundle.",
   "type": "module",
