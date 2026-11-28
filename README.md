@@ -7,7 +7,8 @@ host under `/config/cookbook/`.
 
 ## Features
 
-- Search and filter recipes by category and keywords
+- Search recipes by name, category, keywords and ingredients (ignoring case
+  and accents) and filter by category and keyword
 - View structured ingredients and preparation steps
 - Add, edit, rate and delete recipes from the dashboard
 - Import recipes from websites using schema.org JSON-LD and microdata
@@ -71,6 +72,42 @@ when the selected list supports descriptions. Otherwise, the dialog warns that
 only ingredient names will be added. Users can transfer selected ingredients
 or all eligible ingredients.
 
+In the Ingredients tab, each ingredient has a checkbox to mark it as available
+at home. The state is shared with the ingredient checkboxes in the Steps tab,
+survives serving changes and is cleared when the recipe is marked as cooked.
+Checked ingredients are not offered in the shopping dialog.
+
+To send ingredients to Bring!, set up Home Assistant's official Bring!
+integration with the account email and password (accounts created with Apple,
+Google or Facebook sign-in must set a Bring! password first). Its shopping
+lists appear as `todo` entities and can be selected in the shopping dialog.
+The card never talks to Bring! directly; Bring! has no public shopping-list
+API, and its recipe importer cannot transfer a selected subset of ingredients.
+
+Recipes with a positive whole-number yield show a serving calculator; recipes
+without a usable yield hide it. Ingredient amounts use the decimal separator of
+the card language (`1,5` in German, `1.5` in English). Scaled amounts are
+rounded to kitchen-friendly values: grams and millilitres to whole numbers
+(steps of 5 from 10, steps of 10 from 100), count-like amounts to common
+fractions such as `¼`, `½` or `¾`, and other amounts to two significant digits.
+Approximate amounts (`ca. 2`) and ranges are scaled; free text such as
+`nach Geschmack` stays unchanged.
+
+In the recipe popup, **Cooked today** stores today's date as the last-cooked
+date. Tapping it again in the same popup undoes the marking and restores the
+previous date and the checked steps. Tapping the active star clears the rating.
+
+#### Adding and editing recipes
+
+The recipe editor has a form view and a JSON view. When you add a recipe, the
+JSON view starts empty. **Clear** empties the JSON text (and asks first if you
+changed it); **Paste from clipboard** reads recipe JSON, validates it and opens
+the form so you can review the values before saving. Browsers only allow
+clipboard access over HTTPS or `localhost`; on a plain-HTTP dashboard the
+editor shows a paste field instead. In edit mode a paste keeps the recipe id,
+rating and last-cooked date. Servings must be empty or a positive whole number.
+Closing the editor with unsaved changes asks for confirmation.
+
 ### Weekly meal planner
 
 ```yaml
@@ -129,8 +166,19 @@ English.
 AI features use Home Assistant's `ai_task.generate_data` service. Configure an
 AI Task integration in Home Assistant first. The card can use the preferred AI
 Task entity automatically; an optional `ai_task_entity` card setting can
-select a specific entity. No provider credentials are stored in the dashboard
+select a specific entity. The entity must support **Generate data**; the card
+editor only suggests such entities, and an unsupported entity produces an error
+that names it. No provider credentials are stored in the dashboard
 configuration.
+
+The AI import extracts the name, description, category, keywords, servings,
+image URL, preparation, cooking and total time (ISO 8601 durations) and the
+steps with structured ingredients. If the AI returns no image, the page's
+`og:image` is used. AI regrouping must return the same number of steps as the
+recipe; otherwise the result is rejected and the recipe stays unchanged.
+
+The native URL import resolves schema.org image references (`{"@id": ...}`)
+and splits amounts written without a space, such as `100g` or `1.5kg`.
 
 ## Development
 

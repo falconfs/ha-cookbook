@@ -5,6 +5,8 @@ __pycache__/
 .pytest_cache/
 .coverage
 /.dev/
+/tmp/
+/.playwright-mcp/
 
 # HA-checkout planning history copied only for local migration context.
 docs/planings/

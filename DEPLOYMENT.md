@@ -20,7 +20,9 @@ The integration serves the frontend from
 asset URL so each integration release receives a fresh browser module cache
 key. Keep the `version` in `custom_components/cookbook/manifest.json` in sync
 with every release. Users should restart Home Assistant after an update so the
-new versioned route is registered.
+new versioned route is registered. The browser console banner
+(`cookbook-card v<version>`) reads the version from this asset URL, so it always
+matches the manifest; the local preview server shows `dev`.
 
 HACS declares Home Assistant `2023.8.0` as the minimum version because service
 names and descriptions are localized through the custom integration
