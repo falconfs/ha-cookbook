@@ -306,3 +306,74 @@ class TestAiRegroupDraft:
         except AiImportError:
             raised = True
         assert raised
+
+
+class TestAiMetadataFields:
+    def test_structure_requests_image_times_and_keywords(self) -> None:
+        schema = ai_structure_schema()
+        for field in ("image", "prepTime", "cookTime", "totalTime", "keywords"):
+            assert "selector" in schema[field], field
+
+    def test_extract_prompt_explains_metadata_fields(self) -> None:
+        prompt = build_extract_prompt("text")
+        assert "prepTime" in prompt and "PT" in prompt
+        assert "image" in prompt
+
+    def test_normalizes_iso_durations_and_drops_invalid_ones(self) -> None:
+        ai = {
+            "name": "X",
+            "recipeInstructions": [{"instruction": "A", "ingredients": []}],
+            "prepTime": "PT15M",
+            "cookTime": "pt1h30m",
+            "totalTime": "45 Minuten",
+            "keywords": ["Pasta", " schnell "],
+            "image": "https://img.test/a.jpg",
+        }
+        assert validate_ai_recipe(ai) == []
+        v6 = normalize_ai_recipe(ai, now="2026-08-28T10:00:00+00:00")
+        assert v6["prepTime"] == "PT15M"
+        assert v6["cookTime"] == "PT1H30M"
+        assert v6["totalTime"] is None
+        assert v6["keywords"] == "Pasta,schnell"
+        assert v6["image"] == "https://img.test/a.jpg"
+
+    def test_non_http_image_is_dropped(self) -> None:
+        ai = {"name": "X", "recipeInstructions": [{"instruction": "A", "ingredients": []}],
+              "image": "javascript:alert(1)"}
+        assert normalize_ai_recipe(ai, now="2026-08-28T10:00:00+00:00")["image"] == ""
+
+    def test_fallback_image_is_used_when_ai_returns_none(self) -> None:
+        async def fake_generate(instructions, structure):
+            return {"name": "X", "recipeInstructions": [{"instruction": "A", "ingredients": []}]}
+        draft = _run(ai_import_draft("t", generate=fake_generate,
+                                     fallback_image="https://img.test/og.jpg"))
+        assert draft["image"] == "https://img.test/og.jpg"
+
+    def test_ai_image_wins_over_fallback(self) -> None:
+        async def fake_generate(instructions, structure):
+            return {"name": "X", "image": "https://img.test/ai.jpg",
+                    "recipeInstructions": [{"instruction": "A", "ingredients": []}]}
+        draft = _run(ai_import_draft("t", generate=fake_generate,
+                                     fallback_image="https://img.test/og.jpg"))
+        assert draft["image"] == "https://img.test/ai.jpg"
+
+
+class TestAiRegroupStepCount:
+    def test_rejects_a_result_with_a_different_step_count(self) -> None:
+        recipe = {
+            "name": "P",
+            "recipeInstructions": [
+                {"instruction": "A", "ingredients": [{"name": "Mehl", "amount": "", "unit": "", "note": ""}]},
+                {"instruction": "B", "ingredients": []},
+            ],
+        }
+
+        async def fake_generate(instructions, structure):
+            return {"name": "P", "recipeInstructions": [{"instruction": "A", "ingredients": []}]}
+
+        raised = False
+        try:
+            _run(ai_regroup_draft(recipe, generate=fake_generate))
+        except AiImportError:
+            raised = True
+        assert raised

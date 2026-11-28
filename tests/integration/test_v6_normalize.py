@@ -120,6 +120,13 @@ class TestNormalizeImage:
         )
         assert recipe["image"] == "https://img/a.jpg"
 
+    def test_image_object_with_content_url_only(self) -> None:
+        recipe = normalize_to_v6(
+            {"@type": "Recipe", "name": "X", "image": {"@type": "ImageObject", "contentUrl": "https://img/d.jpg"}},
+            source_url=SOURCE_URL,
+        )
+        assert recipe["image"] == "https://img/d.jpg"
+
     def test_image_object_with_url(self) -> None:
         recipe = normalize_to_v6(
             {"@type": "Recipe", "name": "X", "image": {"@type": "ImageObject", "url": "https://img/c.jpg"}},

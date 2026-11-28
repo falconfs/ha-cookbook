@@ -29,6 +29,22 @@ def _p(text):
 
 
 class TestAmountUnitName:
+    def test_amount_glued_to_unit(self) -> None:
+        assert _p("100g pancetta") == {
+            "name": "pancetta", "amount": "100", "unit": "g", "note": "",
+        }
+        assert _p("1.5kg Mehl") == {
+            "name": "Mehl", "amount": "1.5", "unit": "kg", "note": "",
+        }
+        assert _p("250ml Milch (kalt)") == {
+            "name": "Milch", "amount": "250", "unit": "ml", "note": "kalt",
+        }
+
+    def test_glued_suffix_that_is_not_a_unit_stays_in_the_name(self) -> None:
+        assert _p("2x Eier") == {
+            "name": "2x Eier", "amount": "", "unit": "", "note": "",
+        }
+
     def test_amount_unit_name(self) -> None:
         assert _p("300 g Putenfleisch") == {
             "name": "Putenfleisch", "amount": "300", "unit": "g", "note": "",

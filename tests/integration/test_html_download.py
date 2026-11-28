@@ -215,3 +215,16 @@ class TestExtractVisibleText:
 
     def test_empty_html(self) -> None:
         assert extract_visible_text("") == ""
+
+
+extract_og_image = url_import.extract_og_image
+
+
+class TestExtractOgImage:
+    def test_returns_the_og_image_url(self) -> None:
+        html = '<html><head><meta property="og:image" content=" https://img.test/og.jpg "></head></html>'
+        assert extract_og_image(html) == "https://img.test/og.jpg"
+
+    def test_ignores_missing_and_non_http_values(self) -> None:
+        assert extract_og_image("<html><head></head></html>") == ""
+        assert extract_og_image('<meta property="og:image" content="data:image/png;base64,xx">') == ""

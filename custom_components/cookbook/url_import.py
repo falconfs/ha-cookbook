@@ -179,6 +179,28 @@ def _find_recipe(node: Any) -> dict[str, Any] | None:
     return None
 
 
+def _nodes_by_id(node: Any, found: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    if isinstance(node, dict):
+        node_id = node.get("@id")
+        if isinstance(node_id, str) and len(node) > 1:
+            found.setdefault(node_id, node)
+        for value in node.values():
+            _nodes_by_id(value, found)
+    elif isinstance(node, list):
+        for item in node:
+            _nodes_by_id(item, found)
+    return found
+
+
+def _resolve_image_reference(recipe: dict[str, Any], document: Any) -> dict[str, Any]:
+    """Replace an ``image: {"@id": ...}`` reference with the referenced node."""
+    image = recipe.get("image")
+    if not (isinstance(image, dict) and set(image) == {"@id"}):
+        return recipe
+    target = _nodes_by_id(document, {}).get(image["@id"])
+    return {**recipe, "image": target} if target else recipe
+
+
 def extract_jsonld_recipe(html: str) -> dict[str, Any] | None:
     """Extract the first schema.org Recipe from JSON-LD in an HTML document.
 
@@ -202,6 +224,7 @@ def extract_jsonld_recipe(html: str) -> dict[str, Any] | None:
         recipe = _find_recipe(parsed)
         if recipe is None:
             continue
+        recipe = _resolve_image_reference(recipe, parsed)
         if _has_usable_recipe_markup(recipe):
             return recipe
         if named_fallback is None:
@@ -264,9 +287,10 @@ def _normalize_image(value: Any) -> str:
     if isinstance(first, str):
         return first.strip()
     if isinstance(first, dict):
-        url = first.get("url")
-        if isinstance(url, str):
-            return url.strip()
+        for key in ("url", "contentUrl"):
+            url = first.get(key)
+            if isinstance(url, str) and url.strip():
+                return url.strip()
     return ""
 
 
@@ -292,6 +316,8 @@ _UNITS: frozenset[str] = frozenset(
 _QUANTITY_RE = re.compile(
     r"^\s*(\d+(?:[.,]\d+)?(?:\s*[-–]\s*\d+(?:[.,]\d+)?)?|\d+\s*/\s*\d+)\s+"
 )
+# A quantity glued to a unit without a space, e.g. "100g" or "1.5kg".
+_GLUED_QUANTITY_RE = re.compile(r"^\s*(\d+(?:[.,]\d+)?)([^\W\d_]+)\.?\s+")
 _NOTE_RE = re.compile(r"\(([^)]*)\)")
 
 
@@ -315,8 +341,14 @@ def parse_ingredient(text: str) -> dict[str, str]:
         result["note"] = note_match.group(1).strip()
         working = (working[: note_match.start()] + working[note_match.end() :]).strip()
 
-    # 2. Leading quantity -> amount.
+    # 2. Leading quantity -> amount (a glued known unit is split off too).
+    glued_match = _GLUED_QUANTITY_RE.match(working)
     qty_match = _QUANTITY_RE.match(working)
+    if glued_match and glued_match.group(2).lower() in _UNITS:
+        result["amount"] = glued_match.group(1)
+        result["unit"] = glued_match.group(2)
+        result["name"] = working[glued_match.end() :].strip()
+        return result
     if qty_match:
         result["amount"] = re.sub(r"\s+", "", qty_match.group(1))
         working = working[qty_match.end() :].strip()
@@ -926,3 +958,15 @@ def extract_visible_text(html: str) -> str:
 
     walk(builder.root)
     return " ".join(" ".join(parts).split())
+
+
+def extract_og_image(html: str) -> str:
+    """Return the page's ``og:image`` URL when it is an http(s) URL."""
+    builder = _DomBuilder()
+    builder.feed(html or "")
+    for node in _iter_descendants(builder.root):
+        if node.tag == "meta" and node.attrs.get("property", "").lower() == "og:image":
+            content = node.attrs.get("content", "").strip()
+            if content.lower().startswith(("http://", "https://")):
+                return content
+    return ""

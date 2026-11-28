@@ -14,8 +14,11 @@ in services.py calls ai_task.generate_data and feeds the result through here.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from typing import Any
+
+_ISO_DURATION_RE = re.compile(r"^PT(?:\d+H)?(?:\d+M)?(?:\d+S)?$")
 
 _INGREDIENT_FIELDS = ("name", "amount", "unit", "note")
 
@@ -84,6 +87,10 @@ def ai_structure_schema() -> dict[str, Any]:
         "recipeCategory": {"selector": {"text": {}}},
         "keywords": {"selector": {"text": {}}},
         "recipeYield": {"selector": {"number": {"mode": "box"}}},
+        "image": {"selector": {"text": {}}},
+        "prepTime": {"selector": {"text": {}}},
+        "cookTime": {"selector": {"text": {}}},
+        "totalTime": {"selector": {"text": {}}},
         "recipeInstructions": {
             "selector": {
                 "object": {
@@ -125,6 +132,14 @@ _V6_RULES = (
     "- Erfinde keine Zutaten oder Schritte; nutze nur die Quelle."
 )
 
+_METADATA_RULES = (
+    "Zusätzliche Felder, nur wenn die Quelle sie enthält (sonst weglassen):\n"
+    "- image: absolute http(s)-URL des Rezeptbilds.\n"
+    "- prepTime, cookTime, totalTime: ISO-8601-Dauer, z.B. 'PT15M' oder 'PT1H30M'.\n"
+    "- keywords: kommagetrennte Schlagwörter.\n"
+    "- recipeYield: Anzahl Portionen als Zahl."
+)
+
 
 def build_extract_prompt(
     source_text: str, *, source_url: str = "", max_chars: int = 12000
@@ -136,6 +151,7 @@ def build_extract_prompt(
     parts = [
         "Extrahiere aus dem folgenden Seiteninhalt ein Kochrezept.",
         _V6_RULES,
+        _METADATA_RULES,
     ]
     if source_url:
         parts.append(f"Quelle: {source_url}")
@@ -167,6 +183,7 @@ def build_regroup_prompt(recipe: dict[str, Any]) -> str:
 
     parts = [
         "Ordne die Zutaten den Zubereitungsschritten korrekt zu.",
+        f"Gib genau {len(step_lines)} Schritte in derselben Reihenfolge zurück.",
         "Verwende AUSSCHLIESSLICH die unten gelisteten Zutaten unverändert - "
         "erfinde nichts, lasse nichts weg, dupliziere nichts.",
         "Ordne jede Zutat dem Schritt zu, in dem sie zum ersten Mal verwendet "
@@ -205,6 +222,16 @@ def _yield(value: Any) -> int | None:
         elif num:
             break
     return int(num) if num else None
+
+
+def _duration(value: Any) -> str | None:
+    text = _text(value).upper()
+    return text if text != "PT" and _ISO_DURATION_RE.match(text) else None
+
+
+def _image_url(value: Any) -> str:
+    text = _text(value)
+    return text if text.lower().startswith(("http://", "https://")) else ""
 
 
 def _ingredient(ing: dict[str, Any]) -> dict[str, str]:
@@ -251,14 +278,14 @@ def normalize_ai_recipe(
         "recipeYield": _yield(data.get("recipeYield")),
         "recipeInstructions": _steps(data.get("recipeInstructions")),
         "tool": [],
-        "image": _text(data.get("image")),
+        "image": _image_url(data.get("image")),
         "url": source_url,
         "dateCreated": timestamp,
         "dateModified": timestamp,
         "datePublished": _text(data.get("datePublished")) or None,
-        "prepTime": _text(data.get("prepTime")) or None,
-        "cookTime": _text(data.get("cookTime")) or None,
-        "totalTime": _text(data.get("totalTime")) or None,
+        "prepTime": _duration(data.get("prepTime")),
+        "cookTime": _duration(data.get("cookTime")),
+        "totalTime": _duration(data.get("totalTime")),
         "_cookbook_schema_version": 6,
     }
 
@@ -276,12 +303,14 @@ async def ai_import_draft(
     generate,
     now: str | None = None,
     max_chars: int = 12000,
+    fallback_image: str = "",
 ) -> dict[str, Any]:
     """Extract a v6 draft from raw page text via an injected AI call (R10-R13).
 
     ``generate`` is an async callable ``(instructions, structure) -> dict`` that
     wraps ai_task.generate_data. The response is strictly validated before it is
-    normalized; invalid output raises AiImportError.
+    normalized; invalid output raises AiImportError. ``fallback_image`` (e.g.
+    the page's og:image) is used when the AI returns no image.
     """
     prompt = build_extract_prompt(source_text, source_url=source_url, max_chars=max_chars)
     structure = ai_structure_schema()
@@ -289,7 +318,10 @@ async def ai_import_draft(
     problems = validate_ai_recipe(data)
     if problems:
         raise AiImportError("; ".join(problems))
-    return normalize_ai_recipe(data, source_url=source_url, now=now)
+    draft = normalize_ai_recipe(data, source_url=source_url, now=now)
+    if not draft["image"]:
+        draft["image"] = _image_url(fallback_image)
+    return draft
 
 
 async def ai_regroup_draft(
@@ -310,6 +342,11 @@ async def ai_regroup_draft(
     problems = validate_ai_recipe(data)
     if problems:
         raise AiImportError("; ".join(problems))
+    expected_steps = len(recipe.get("recipeInstructions") or [])
+    if len(data["recipeInstructions"]) != expected_steps:
+        raise AiImportError(
+            f"AI returned {len(data['recipeInstructions'])} steps, expected {expected_steps}"
+        )
     draft = normalize_ai_recipe(
         data, source_url=str(recipe.get("url", "")), now=now
     )

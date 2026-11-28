@@ -174,3 +174,31 @@ class TestWebPageMainEntity:
 
         assert recipe is not None
         assert recipe["name"] == "Full recipe"
+
+
+class TestImageReferenceResolution:
+    def test_image_id_reference_resolves_to_graph_image_object(self) -> None:
+        html = _html_with_jsonld(
+            '{"@graph": ['
+            '{"@type": "ImageObject", "@id": "https://ex.test/r#primaryimage",'
+            ' "contentUrl": "https://ex.test/img.jpg"},'
+            '{"@type": "Recipe", "name": "Soup",'
+            ' "image": {"@id": "https://ex.test/r#primaryimage"},'
+            ' "recipeIngredient": ["1 Zwiebel"], "recipeInstructions": "Kochen."}'
+            ']}'
+        )
+        recipe = extract_jsonld_recipe(html)
+        assert recipe is not None
+        assert recipe["image"] == {
+            "@type": "ImageObject",
+            "@id": "https://ex.test/r#primaryimage",
+            "contentUrl": "https://ex.test/img.jpg",
+        }
+
+    def test_unresolvable_image_reference_stays_unchanged(self) -> None:
+        html = _html_with_jsonld(
+            '{"@type": "Recipe", "name": "Soup", "image": {"@id": "#missing"}}'
+        )
+        recipe = extract_jsonld_recipe(html)
+        assert recipe is not None
+        assert recipe["image"] == {"@id": "#missing"}
