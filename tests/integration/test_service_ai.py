@@ -42,17 +42,31 @@ class _FakeServices:
         return self._ai_response
 
 
+class _State:
+    def __init__(self, supported_features: int) -> None:
+        self.attributes = {"supported_features": supported_features}
+
+
+class _FakeStates:
+    def __init__(self, states: dict[str, _State]) -> None:
+        self._states = states
+
+    def get(self, entity_id):
+        return self._states.get(entity_id)
+
+
 class _FakeHass:
-    def __init__(self, ai_response) -> None:
+    def __init__(self, ai_response, states=None) -> None:
         self.services = _FakeServices(ai_response)
+        self.states = _FakeStates(states or {})
 
 
-def _setup(monkeypatch, ai_response, *, download_html=None, visible_text="raw text"):
+def _setup(monkeypatch, ai_response, *, download_html=None, visible_text="raw text", states=None):
     monkeypatch.setattr(services_module, "_get_image_session", lambda hass: object())
     if download_html is not None:
         monkeypatch.setattr(services_module, "download_html", download_html)
     monkeypatch.setattr(services_module, "extract_visible_text", lambda html: visible_text)
-    hass = _FakeHass(ai_response)
+    hass = _FakeHass(ai_response, states)
     register_services(hass, store=object())
     return hass
 
@@ -151,3 +165,43 @@ class TestAiRegroup:
         result = _run(handler(_Call({"recipe": self._recipe()})))
         assert "error" in result
         assert result["error_code"] == "ai_result_invalid"
+
+
+class TestAiEntitySupport:
+    _RECIPE = {"name": "P", "recipeInstructions": [{"instruction": "A", "ingredients": []}]}
+
+    def test_entity_without_generate_data_returns_dedicated_code(self, monkeypatch) -> None:
+        hass = _setup(monkeypatch, _VALID_AI, states={"ai_task.luna": _State(10)})
+        handler = hass.services.handlers["ai_regroup_recipe"]
+        result = _run(handler(_Call({"recipe": self._RECIPE, "ai_task_entity": "ai_task.luna"})))
+        assert result["error_code"] == "ai_entity_unsupported"
+        assert result["entity"] == "ai_task.luna"
+        assert hass.services.calls == []
+
+    def test_url_ai_import_reports_unsupported_entity(self, monkeypatch) -> None:
+        async def fake_dl(url, *, session, resolve=None):
+            return "<html>x</html>"
+        hass = _setup(monkeypatch, _VALID_AI, download_html=fake_dl,
+                      states={"ai_task.luna": _State(10)})
+        handler = hass.services.handlers["ai_import_recipe_from_url"]
+        result = _run(handler(_Call({"url": "https://x.test/r", "ai_task_entity": "ai_task.luna"})))
+        assert result["error_code"] == "ai_entity_unsupported"
+
+    def test_entity_with_generate_data_is_called(self, monkeypatch) -> None:
+        regrouped = {"data": self._RECIPE}
+        hass = _setup(monkeypatch, regrouped, states={"ai_task.ok": _State(7)})
+        handler = hass.services.handlers["ai_regroup_recipe"]
+        result = _run(handler(_Call({"recipe": self._RECIPE, "ai_task_entity": "ai_task.ok"})))
+        assert "recipe" in result
+
+    def test_generic_failure_logs_one_warning_with_the_entity(self, monkeypatch, caplog) -> None:
+        def boom(data):
+            raise RuntimeError("provider down")
+        hass = _setup(monkeypatch, boom, states={"ai_task.ok": _State(7)})
+        handler = hass.services.handlers["ai_regroup_recipe"]
+        with caplog.at_level("WARNING"):
+            result = _run(handler(_Call({"recipe": self._RECIPE, "ai_task_entity": "ai_task.ok"})))
+        assert result["error_code"] == "ai_request_failed"
+        warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+        assert len(warnings) == 1
+        assert "ai_task.ok" in warnings[0].getMessage()

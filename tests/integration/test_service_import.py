@@ -36,9 +36,15 @@ class _FakeServices:
         self.handlers[name] = handler
 
 
+class _FakeStates:
+    def get(self, entity_id):
+        return None
+
+
 class _FakeHass:
     def __init__(self) -> None:
         self.services = _FakeServices()
+        self.states = _FakeStates()
 
 
 def _register_and_get_handler(monkeypatch, fake_draft, *, download_error=None):

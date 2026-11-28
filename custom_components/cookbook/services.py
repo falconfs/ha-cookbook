@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from urllib.parse import urlparse
 
 import aiohttp
@@ -19,6 +20,7 @@ from .url_import import (
     RecipeImportError,
     UrlValidationError,
     download_html,
+    extract_og_image,
     extract_visible_text,
     parse_recipe_html,
 )
@@ -60,6 +62,31 @@ async def _download_image(session, image_url: str) -> tuple[bytes | None, str | 
     if extension is None:
         return None, "Unsupported image"
     return data, extension
+
+
+_LOGGER = logging.getLogger(__name__)
+
+# homeassistant.components.ai_task.const.AITaskEntityFeature.GENERATE_DATA
+AI_TASK_FEATURE_GENERATE_DATA = 1
+
+
+class AiEntityUnsupportedError(RuntimeError):
+    """The configured AI Task entity cannot generate structured data."""
+
+    def __init__(self, entity_id: str) -> None:
+        super().__init__(entity_id)
+        self.entity_id = entity_id
+
+
+def _ai_failure_response(error: Exception, entity_id: str | None) -> ServiceResponse:
+    if isinstance(error, AiEntityUnsupportedError):
+        return {
+            "error": f"{error.entity_id} does not support generating data.",
+            "error_code": "ai_entity_unsupported",
+            "entity": error.entity_id,
+        }
+    _LOGGER.warning("AI request via %s failed: %s", entity_id or "default AI Task entity", error)
+    return _error_response("The AI request failed.", "ai_request_failed")
 
 
 def _error_response(message: str, error_code: str) -> ServiceResponse:
@@ -141,6 +168,14 @@ def register_services(
 
         return {"recipe": draft, "import_method": "native"}
 
+    def _assert_generate_data_supported(entity_id: str | None) -> None:
+        state = hass.states.get(entity_id) if entity_id else None
+        if state is None:
+            return
+        features = state.attributes.get("supported_features") or 0
+        if not int(features) & AI_TASK_FEATURE_GENERATE_DATA:
+            raise AiEntityUnsupportedError(entity_id)
+
     def _make_ai_generate(entity_id: str | None):
         """Return an async (instructions, structure) -> dict calling ai_task.
 
@@ -148,6 +183,7 @@ def register_services(
         structured result is returned as a plain dict for validation.
         """
         async def generate(instructions: str, structure: dict):
+            _assert_generate_data_supported(entity_id)
             service_data: dict = {
                 "task_name": "cookbook recipe import",
                 "instructions": instructions,
@@ -175,13 +211,14 @@ def register_services(
                 extract_visible_text(html),
                 source_url=url,
                 generate=_make_ai_generate(entity_id),
+                fallback_image=extract_og_image(html),
             )
         except AiImportError:
             return _error_response(
                 "The AI could not extract a valid recipe.", "ai_recipe_invalid"
             )
-        except Exception:  # noqa: BLE001 - normalize AI/transport failures
-            return _error_response("The AI request failed.", "ai_request_failed")
+        except Exception as error:  # noqa: BLE001 - normalize AI/transport failures
+            return _ai_failure_response(error, entity_id)
         return {"recipe": draft, "import_method": "ai"}
 
     async def ai_import_recipe_from_url(call: ServiceCall) -> ServiceResponse:
@@ -217,8 +254,8 @@ def register_services(
             )
         except AiImportError:
             return _error_response("The AI returned an invalid result.", "ai_result_invalid")
-        except Exception:  # noqa: BLE001
-            return _error_response("The AI request failed.", "ai_request_failed")
+        except Exception as error:  # noqa: BLE001
+            return _ai_failure_response(error, entity_id)
         return {"recipe": draft}
 
     # --- Weekly recipe calendar (feature-10) -------------------------------
