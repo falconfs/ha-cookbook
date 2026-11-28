@@ -3,6 +3,17 @@ import { createI18n } from '../i18n/i18n.js';
 const TODO_CREATE_ITEM_FEATURE = 1;
 const TODO_DESCRIPTION_FEATURE = 64;
 
+/**
+ * Image URL for a recipe or stub. `image_mtime: null` means the backend found
+ * no image file, so no request is made (returns null). Only integer mtimes are
+ * used as cache-buster.
+ */
+export function recipeImageUrl(api, recipe) {
+  if (recipe?.image_mtime === null) return null;
+  const version = Number.isInteger(recipe?.image_mtime) ? recipe.image_mtime : undefined;
+  return api.imageUrl(recipe.id, version);
+}
+
 export class CookbookApi {
   constructor(hass, cache, { i18n = createI18n() } = {}) {
     this._hass = hass;
@@ -103,6 +114,7 @@ export class CookbookApi {
     const recipe = { ...(await this.getRecipe(id)) };
     if (rating !== undefined) recipe._ha_rating = rating;
     if (lastCooked) recipe._ha_last_cooked = lastCooked;
+    else if (lastCooked === null) delete recipe._ha_last_cooked;
     const response = await this._callWS('upsert_recipe', { recipe_id: String(id), recipe });
     const updatedRecipe = response.recipe ?? recipe;
     this._cache.set(`recipe:${id}`, updatedRecipe, 300);

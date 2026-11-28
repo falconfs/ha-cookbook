@@ -76,7 +76,7 @@ export class ShoppingDialog {
     this._sent.clear();
     this._selected.clear();
     this._ingredients = prepareShoppingIngredients(
-      (recipe.recipeInstructions || []).flatMap(step => step.ingredients || []), factor,
+      (recipe.recipeInstructions || []).flatMap(step => step.ingredients || []), factor, this._i18n.locale,
     );
     this._renderLists();
     this._dialog.showModal();

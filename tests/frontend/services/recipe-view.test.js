@@ -5,6 +5,7 @@ import {
   normalizeRecipeViewConfig,
   getInstructionView,
   createRecipeProgressStore,
+  getRecipeDetails,
 } from '../../../custom_components/cookbook/frontend/services/recipe-view.js';
 
 const grouped = [
@@ -116,4 +117,21 @@ test('progress store clears only the cooked recipe', () => {
 
   assert.deepEqual(store.get(42), { ingredients: [], instructions: [] });
   assert.deepEqual(store.get(43), { ingredients: [], instructions: [1] });
+});
+
+test('getRecipeDetails normalizes author, cuisine and tools from schema.org shapes', () => {
+  assert.deepEqual(getRecipeDetails({ author: 'Anna', recipeCuisine: 'Deutsch', tool: ['Topf', ' ', 'Sieb'] }), {
+    authors: ['Anna'], cuisines: ['Deutsch'], tools: ['Topf', 'Sieb'],
+  });
+  assert.deepEqual(getRecipeDetails({
+    author: [{ '@type': 'Person', name: 'Ben' }, 'Cara', {}],
+    recipeCuisine: ['Asiatisch', 'Thailändisch'],
+    tool: [{ '@type': 'HowToTool', name: 'Wok' }],
+  }), { authors: ['Ben', 'Cara'], cuisines: ['Asiatisch', 'Thailändisch'], tools: ['Wok'] });
+  assert.deepEqual(getRecipeDetails({ author: { name: 'Dora' } }).authors, ['Dora']);
+});
+
+test('getRecipeDetails returns empty lists for missing or blank fields', () => {
+  assert.deepEqual(getRecipeDetails({ author: null, recipeCuisine: '', tool: [] }), { authors: [], cuisines: [], tools: [] });
+  assert.deepEqual(getRecipeDetails({}), { authors: [], cuisines: [], tools: [] });
 });

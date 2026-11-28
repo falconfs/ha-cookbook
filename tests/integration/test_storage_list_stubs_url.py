@@ -68,3 +68,28 @@ class TestListStubsUrl:
             "1": "https://a.example/x",
             "2": "https://b.example/y",
         }
+
+
+class TestListStubsSearchFields:
+    def test_stub_includes_unique_ingredient_names(self, tmp_path: Path) -> None:
+        store = RecipeStore(tmp_path)
+        _run(
+            store.upsert(
+                {
+                    "name": "Curry",
+                    "recipeInstructions": [
+                        {"instruction": "a", "ingredients": [{"name": "Ingwer"}, {"name": " Reis "}]},
+                        {"instruction": "b", "ingredients": [{"name": "ingwer"}, {"name": ""}]},
+                    ],
+                },
+                "4",
+            )
+        )
+        stubs = _run(store.list_stubs())
+        assert stubs[0]["ingredient_names"] == ["Ingwer", "Reis"]
+
+    def test_stub_ingredient_names_tolerates_malformed_instructions(self, tmp_path: Path) -> None:
+        store = RecipeStore(tmp_path)
+        _run(store.upsert({"name": "Kaputt", "recipeInstructions": ["text", {"ingredients": None}]}, "5"))
+        stubs = _run(store.list_stubs())
+        assert stubs[0]["ingredient_names"] == []

@@ -38,8 +38,11 @@ class FakeElement {
   appendChild(child) { this.children.push(child); return child; }
   append(...children) { children.forEach(child => this.appendChild(child)); }
   addEventListener(type, listener) { this._listeners.set(type, listener); }
+  click() { this._listeners.get('click')?.({ type: 'click', target: this }); }
+  focus() {}
   setAttribute() {}
   removeAttribute() {}
+  remove() {}
   showModal() {}
   close() {}
 }
@@ -129,6 +132,7 @@ test('adds unique tags and removes tags via state', async () => {
     editor._addChip('keywords', 'Sommer');
     editor._addChip('keywords', '  vegan  ');
     editor._addChip('keywords', '');
+    editor._addChip('keywords', 'SOMMER');
     assert.deepEqual(editor._state.keywords, ['Sommer', 'vegan']);
 
     editor._state.keywords.splice(0, 1);
@@ -620,6 +624,55 @@ test('AI regroup replaces steps with the AI result', async () => {
   });
 });
 
+test('AI regroup disables its button and ignores clicks while a request runs', async () => {
+  await withDocument(async () => {
+    let calls = 0;
+    let resolve;
+    const api = createApi({ aiRegroupRecipe: () => { calls += 1; return new Promise((r) => { resolve = r; }); } });
+    const editor = new RecipeEditor(new FakeElement('main'), api, () => {});
+    await editor.open({ id: '5', name: 'P', recipeInstructions: [{ instruction: 'A', ingredients: [] }] });
+    const pending = editor._aiRegroup();
+    assert.equal(editor._aiRegroupButton.disabled, true);
+    editor._aiRegroup();
+    assert.equal(calls, 1);
+    resolve({ recipeInstructions: [{ instruction: 'A', ingredients: [] }] });
+    await pending;
+    assert.equal(editor._aiRegroupButton.disabled, false);
+  });
+});
+
+test('invalid JSON shows the syntax error exactly once when switching to the form', async () => {
+  await withDocument(async () => {
+    const editor = new RecipeEditor(new FakeElement('main'), createApi(), () => {}, () => {}, {
+      i18n: createI18n({ locale: 'de' }),
+    });
+    editor._mountCodeMirror = async () => {};
+    await editor.open({ id: '5', name: 'P', recipeInstructions: [{ instruction: 'A', ingredients: [] }] });
+    editor._switchView('json');
+    editor._setJsonText('{ broken');
+    editor._switchView('form');
+    editor._switchView('form');
+    assert.equal(editor._els.errors.children.length, 1);
+    assert.equal(editor._els.errors.children[0].textContent, 'Die JSON-Syntax ist ungültig.');
+  });
+});
+
+test('isDirty reports changes against the state captured on open', async () => {
+  await withDocument(async () => {
+    const editor = new RecipeEditor(new FakeElement('main'), createApi(), () => {});
+    editor._mountCodeMirror = async () => {};
+    await editor.open({ id: '5', name: 'P', recipeInstructions: [{ instruction: 'A', ingredients: [] }] });
+    assert.equal(editor.isDirty(), false);
+    editor._state.name = 'Q';
+    assert.equal(editor.isDirty(), true);
+    editor._state.name = 'P';
+    editor._switchView('json');
+    assert.equal(editor.isDirty(), false);
+    editor._setJsonText('{"name":"Z"}');
+    assert.equal(editor.isDirty(), true);
+  });
+});
+
 test('AI regroup shows an error and keeps steps on failure', async () => {
   await withDocument(async () => {
     const api = createApi({ aiRegroupRecipe: async () => { throw new Error('The AI returned an invalid result.'); } });
@@ -661,4 +714,152 @@ test('AI fallback passes the configured ai_task entity', async () => {
     await editor._aiFallbackImport();
     assert.equal(seenEntity, 'ai_task.openai_ai_task');
   });
+});
+
+// ---------------------------------------------------------------------------
+// feature-13 — JSON clear and clipboard import
+// ---------------------------------------------------------------------------
+
+const VALID_PASTE = { name: 'Eingefügt', recipeInstructions: [{ instruction: 'Rühren.', ingredients: [] }] };
+
+async function withNavigator(navigatorValue, fn) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { value: navigatorValue, configurable: true });
+  try {
+    return await fn();
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', original);
+  }
+}
+
+async function openJsonEditor(recipe = null) {
+  const editor = new RecipeEditor(new FakeElement('main'), createApi(), () => {}, () => {}, {
+    i18n: createI18n({ locale: 'de' }),
+  });
+  editor._mountCodeMirror = async () => {};
+  await editor.open(recipe);
+  editor._switchView('json');
+  return editor;
+}
+
+const EXISTING = { id: '5', name: 'Alt', _ha_rating: 4, _ha_last_cooked: '2026-01-01', recipeInstructions: [{ instruction: 'A', ingredients: [] }] };
+
+test('JSON view offers clear and paste buttons in add and edit mode', async () => {
+  await withDocument(async () => {
+    for (const recipe of [null, EXISTING]) {
+      const editor = await openJsonEditor(recipe);
+      assert.equal(editor._jsonEls.clear.textContent, 'Leeren');
+      assert.equal(editor._jsonEls.paste.textContent, 'Aus Zwischenablage einfügen');
+    }
+  });
+});
+
+test('add mode opens the JSON view empty until form data was entered', async () => {
+  await withDocument(async () => {
+    const editor = await openJsonEditor();
+    assert.equal(editor._currentJsonText(), '');
+
+    editor._switchView('form');
+    assert.equal(editor._view, 'form');
+    assert.ok(editor._els.errors.children.every(child => child.textContent !== 'Die JSON-Syntax ist ungültig.'));
+    editor._state.name = 'Suppe';
+    editor._switchView('json');
+    assert.match(editor._currentJsonText(), /"name": "Suppe"/);
+  });
+});
+
+test('clear empties an unmodified JSON template without asking', async () => {
+  await withDocument(async () => {
+    const editor = await openJsonEditor(EXISTING);
+    editor._jsonEls.clear.click();
+    assert.equal(editor._currentJsonText(), '');
+  });
+});
+
+test('clear asks for confirmation after the user edited the JSON', async () => {
+  await withDocument(async () => {
+    const editor = await openJsonEditor(EXISTING);
+    editor._jsonTextarea.value = '{"name":"Getippt"}';
+    editor._jsonEls.clear.click();
+    assert.equal(editor._currentJsonText(), '{"name":"Getippt"}');
+    assert.equal(editor._jsonEls.confirmRow.hidden, false);
+
+    editor._jsonEls.confirmCancel.click();
+    assert.equal(editor._currentJsonText(), '{"name":"Getippt"}');
+    assert.equal(editor._jsonEls.confirmRow.hidden, true);
+
+    editor._jsonEls.clear.click();
+    editor._jsonEls.confirmClear.click();
+    assert.equal(editor._currentJsonText(), '');
+  });
+});
+
+test('valid clipboard JSON switches to the form with the pasted values', async () => {
+  await withDocument(() => withNavigator({ clipboard: { readText: async () => JSON.stringify(VALID_PASTE) } }, async () => {
+    const editor = await openJsonEditor();
+    await editor._pasteFromClipboard();
+    assert.equal(editor._view, 'form');
+    assert.equal(editor._state.name, 'Eingefügt');
+    assert.equal(editor.isDirty(), true);
+  }));
+});
+
+test('pasting in edit mode keeps the recipe id and Home Assistant metadata', async () => {
+  await withDocument(() => withNavigator({ clipboard: { readText: async () => JSON.stringify({ ...VALID_PASTE, id: '999' }) } }, async () => {
+    const editor = await openJsonEditor(EXISTING);
+    await editor._pasteFromClipboard();
+    editor._switchView('json');
+    const recipe = JSON.parse(editor._currentJsonText());
+    assert.equal(recipe.name, 'Eingefügt');
+    assert.equal(recipe.id, '5');
+    assert.equal(recipe._ha_rating, 4);
+    assert.equal(recipe._ha_last_cooked, '2026-01-01');
+  }));
+});
+
+test('invalid clipboard recipe keeps the JSON view and shows every error', async () => {
+  await withDocument(() => withNavigator({ clipboard: { readText: async () => '{"name": ""}' } }, async () => {
+    const editor = await openJsonEditor(EXISTING);
+    const before = editor._currentJsonText();
+    await editor._pasteFromClipboard();
+    assert.equal(editor._view, 'json');
+    assert.equal(editor._currentJsonText(), before);
+    assert.deepEqual(editor._els.errors.children.map(child => child.textContent), [
+      'Ein Rezeptname ist erforderlich.',
+      'Mindestens ein Zubereitungsschritt ist erforderlich.',
+    ]);
+  }));
+});
+
+test('clipboard text that is not JSON shows the syntax error once', async () => {
+  await withDocument(() => withNavigator({ clipboard: { readText: async () => 'not json' } }, async () => {
+    const editor = await openJsonEditor();
+    await editor._pasteFromClipboard();
+    assert.deepEqual(editor._els.errors.children.map(child => child.textContent), ['Die JSON-Syntax ist ungültig.']);
+  }));
+});
+
+test('without the Clipboard API a paste field explains HTTPS and applies pasted JSON', async () => {
+  await withDocument(() => withNavigator({}, async () => {
+    const editor = await openJsonEditor();
+    await editor._pasteFromClipboard();
+    assert.match(editor._jsonEls.status.textContent, /HTTPS/);
+    assert.equal(editor._jsonEls.pasteField.hidden, false);
+
+    editor._jsonEls.pasteField._listeners.get('paste')({
+      preventDefault() {},
+      clipboardData: { getData: () => JSON.stringify(VALID_PASTE) },
+    });
+    assert.equal(editor._view, 'form');
+    assert.equal(editor._state.name, 'Eingefügt');
+  }));
+});
+
+test('a denied clipboard permission offers the paste field', async () => {
+  await withDocument(() => withNavigator({ clipboard: { readText: async () => { throw new Error('denied'); } } }, async () => {
+    const editor = await openJsonEditor();
+    await editor._pasteFromClipboard();
+    assert.match(editor._jsonEls.status.textContent, /Zugriff/);
+    assert.equal(editor._jsonEls.pasteField.hidden, false);
+  }));
 });

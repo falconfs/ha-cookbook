@@ -52,6 +52,28 @@ test('recipe and shopping checkboxes share a visible central checkbox style', ()
   assert.match(source, /\.metro-shopping-dialog__footer\s*\{[^}]*flex:\s*0 0 auto/s);
 });
 
+test('shadow styles keep the hidden attribute authoritative over display rules', () => {
+  assert.match(source, /\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/);
+});
+
+test('popup actions are styled by a single base rule block', () => {
+  assert.equal(source.match(/^\.metro-actions \{/gm)?.length, 1);
+});
+
+test('mobile popup stacks full-width actions with the delete action last and separated', () => {
+  const mobile = source.match(/\/\* Mobile recipe popup actions \*\/\s*@media \(max-width: 640px\) \{([\s\S]*?)\n\}/)?.[1];
+  assert.ok(mobile, 'mobile action media block exists');
+  assert.match(mobile, /\.metro-actions\s*\{[^}]*flex-direction:\s*column;[^}]*align-items:\s*stretch;/s);
+  assert.match(mobile, /\.metro-actions > \.metro-btn\s*\{[^}]*width:\s*100%;[^}]*min-height:\s*44px;/s);
+  assert.match(mobile, /\.metro-actions__delete\s*\{[^}]*order:\s*99;[^}]*margin-top:/s);
+  assert.match(mobile, /\.metro-rating__star\s*\{[^}]*min-width:\s*44px;[^}]*min-height:\s*44px;/s);
+  assert.match(mobile, /\.metro-serving-calculator__button\s*\{[^}]*min-width:\s*44px;[^}]*min-height:\s*44px;/s);
+});
+
+test('serving calculator is styled by a single rule block', () => {
+  assert.equal(source.match(/^\.metro-serving-calculator \{/gm)?.length, 1);
+});
+
 // ---------------------------------------------------------------------------
 // Random card (feature-09) — registration and config contract
 // ---------------------------------------------------------------------------
@@ -521,7 +543,7 @@ globalThis.sessionStorage = {
   removeItem: (key) => { sessionStorageMap.delete(key); },
 };
 
-await import('../../custom_components/cookbook/frontend/cookbook-card.js');
+const { cardVersionFromUrl } = await import('../../custom_components/cookbook/frontend/cookbook-card.js');
 
 const CookbookCard = customElementsRegistry.get('cookbook-card');
 const CookbookCardEditor = customElementsRegistry.get('cookbook-card-editor');
@@ -720,21 +742,86 @@ test('grid card ignores legacy columns for layout', async () => {
   assert.equal(gridColumns(card), '3', 'desktop default wins over ignored legacy columns');
 });
 
-test('grid card warns exactly once per mount when legacy columns is configured', async () => {
+test('grid card warns about legacy columns at most once per page load', async () => {
   const originalWarn = console.warn;
   const warnings = [];
   console.warn = (message) => { warnings.push(String(message)); };
   try {
     await mountGridCard({ columns: 6 }, 1024);
-    assert.equal(warnings.length, 1);
-    assert.match(warnings[0], /columns_mobile.*columns_tablet.*columns_desktop/);
-
-    warnings.length = 0;
-    await mountGridCard({}, 1024);
-    assert.equal(warnings.length, 0);
+    await mountGridCard({ columns: 6 }, 1024);
+    const { card } = await mountGridCard({ columns: 6 }, 1024);
+    card.setConfig({ columns: 6 });
+    assert.ok(warnings.length <= 1);
+    warnings.forEach(warning => assert.match(warning, /columns_mobile.*columns_tablet.*columns_desktop/));
+    assert.match(source, /^let legacyColumnsWarningShown = false;$/m);
   } finally {
     console.warn = originalWarn;
   }
+});
+
+test('an unknown recipe deep link shows a not-found notice and drops the parameter', async () => {
+  const urls = [];
+  const originalReplace = window.history.replaceState;
+  window.location.search = '?recipe=999999';
+  window.history.replaceState = (_state, _title, url) => { urls.push(url); };
+  try {
+    const { card } = await mountGridCard({}, 1024);
+    await card._openFromUrl();
+    assert.equal(urls.at(-1), '/lovelace/cookbook');
+    assert.equal(card._grid._errorEl?.getAttribute('role'), 'alert');
+    assert.match(card._grid._errorEl.textContent, /999999.*(nicht gefunden|not found)/);
+  } finally {
+    window.location.search = '';
+    window.history.replaceState = originalReplace;
+  }
+});
+
+test('saving a recipe reflects its id in the recipe URL parameter', async () => {
+  const { card } = await mountGridCard({}, 1024);
+  const urls = [];
+  const originalReplace = window.history.replaceState;
+  window.history.replaceState = (_state, _title, url) => { urls.push(url); };
+  try {
+    card._grid.revalidate = async () => {};
+    await card._popup._onSaved('901');
+    assert.equal(urls.at(-1), '/lovelace/cookbook?recipe=901');
+    assert.equal(card._currentRecipeId, '901');
+  } finally {
+    window.history.replaceState = originalReplace;
+  }
+});
+
+test('card editor drops the legacy columns key from emitted configs', () => {
+  const editor = new CookbookCardEditor();
+  editor.hass = { locale: { language: 'en' }, states: {} };
+  const events = [];
+  editor.dispatchEvent = (event) => { events.push(event); return true; };
+  editor.setConfig({ columns: 4, columns_desktop: 4 });
+  editor._onControlChange('columns_desktop', '5', true);
+
+  const emitted = events.at(-1).detail.config;
+  assert.equal(Object.hasOwn(emitted, 'columns'), false);
+  assert.equal(emitted.columns_desktop, 5);
+});
+
+test('card editor offers only AI Task entities that can generate data', () => {
+  const editor = new CookbookCardEditor();
+  editor.hass = {
+    locale: { language: 'en' },
+    states: {
+      'ai_task.openai': { attributes: { supported_features: 7 } },
+      'ai_task.luna': { attributes: { supported_features: 10 } },
+      'ai_task.bare': { attributes: {} },
+      'light.kitchen': { attributes: { supported_features: 1 } },
+    },
+  };
+  assert.deepEqual(editor._aiTaskEntities(), ['ai_task.openai']);
+});
+
+test('console banner version derives from the versioned frontend URL', () => {
+  assert.equal(cardVersionFromUrl('http://ha.local/cookbook/frontend/1.2.3/cookbook-card.js'), '1.2.3');
+  assert.equal(cardVersionFromUrl('http://localhost:4173/cookbook-card.js'), 'dev');
+  assert.match(source, /const CARD_VERSION\s*=\s*cardVersionFromUrl\(import\.meta\.url\)/);
 });
 
 test('grid card stub config uses responsive column defaults', () => {

@@ -16,7 +16,7 @@
  *   .metro-tabs, .metro-tab, .metro-tab--active,
  *   .metro-tab-content, .metro-tab-panel, .metro-tab-panel--active,
  *   .metro-ingredient-list, .metro-ingredient-list__item,
- *   .metro-ingredient-list__bullet,
+ *   .metro-ingredient-list__label,
  *   .metro-step-list, .metro-step-list__item, .metro-step-list__number,
  *   .metro-description,
  *   .metro-actions, .metro-actions__last-cooked,
@@ -25,19 +25,21 @@
  */
 
 import { StarRating } from './star-rating.js';
+import { recipeImageUrl } from '../services/api.js';
 import {
   createRecipeProgressStore,
   getInstructionView,
+  getRecipeDetails,
   normalizeRecipeViewConfig,
 } from '../services/recipe-view.js';
 import {
   getServingScaleFactor,
   isUsableRecipeYield,
   scaleGroupedIngredient,
-  scaleQuantityText,
 } from '../services/recipe-scaling.js';
 import { createI18n } from '../i18n/i18n.js';
 import { createShoppingCartIcon, ShoppingDialog } from './shopping-dialog.js';
+import { withoutAvailableIngredients } from '../services/recipe-shopping.js';
 
 let dialogSequence = 0;
 
@@ -77,6 +79,10 @@ function formatDate(iso, i18n) {
   } catch {
     return iso;
   }
+}
+
+function localIsoDate(date = new Date()) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
 export class RecipePopup {
@@ -196,11 +202,18 @@ export class RecipePopup {
    * Fetches the full recipe from the API.
    * @param {string|number} recipeId
    */
+  /** showModal() throws for an open or detached dialog (HA re-attaches cards on view switches). */
+  _showDialog() {
+    if (this._dialog.isConnected === false) return false;
+    if (!this._dialog.open) this._dialog.showModal();
+    return true;
+  }
+
   async open(recipeId) {
     const generation = ++this._openGeneration;
     this._shoppingDialog?.close();
     this._showLoading();
-    this._dialog.showModal();
+    if (!this._showDialog()) return;
 
     try {
       const recipe = await this._api.getRecipe(recipeId);
@@ -230,8 +243,7 @@ export class RecipePopup {
    * @param {object|null} recipe  recipe to edit, or null to create a new one
    */
   async openEditor(recipe = null) {
-    if (!this._editorFactory) return;
-    if (!this._dialog.open) this._dialog.showModal();
+    if (!this._editorFactory || !this._showDialog()) return;
     this._enterEditorMode();
     if (!this._editor) {
       this._editor = this._editorFactory(
@@ -276,7 +288,7 @@ export class RecipePopup {
     // Leave editor mode but keep the shared dialog open, then reload and show
     // the freshly saved recipe so the user sees the result immediately.
     this._exitEditor();
-    if (this._onSaved) await this._onSaved();
+    if (this._onSaved) await this._onSaved(id);
     if (id != null) {
       await this.open(id);
     } else {
@@ -376,7 +388,7 @@ export class RecipePopup {
     closeBtn.className = 'metro-dialog__close';
     closeBtn.textContent = '✕';
     closeBtn.setAttribute('aria-label', this._i18n.t('popup.close_dialog'));
-    closeBtn.addEventListener('click', () => this.close());
+    closeBtn.addEventListener('click', () => this._requestClose());
 
     header.appendChild(imgBg);
     header.appendChild(img);
@@ -422,7 +434,8 @@ export class RecipePopup {
     cookedBtn.className = 'metro-btn metro-btn--sm metro-btn--cooked';
     cookedBtn.dataset.cooked = 'false';
     cookedBtn.textContent = this._i18n.t('popup.today_cooked');
-    cookedBtn.addEventListener('click', () => this._onMarkCooked());
+    cookedBtn.setAttribute('aria-pressed', 'false');
+    cookedBtn.addEventListener('click', () => this._onCookedClick());
     actions.appendChild(cookedBtn);
 
     const lastCookedEl = document.createElement('span');
@@ -544,7 +557,13 @@ export class RecipePopup {
 
     // Close on backdrop click
     dialog.addEventListener('click', (e) => {
-      if (e.target === dialog) this.close();
+      if (e.target === dialog) this._requestClose();
+    });
+    // Escape fires `cancel` before closing; keep unsaved editor changes.
+    dialog.addEventListener('cancel', (event) => {
+      if (!this._hasUnsavedChanges()) return;
+      event.preventDefault();
+      this._openDiscardConfirm();
     });
 
     // Close on Escape (native <dialog> handles this, but we need cleanup).
@@ -575,7 +594,12 @@ export class RecipePopup {
         this._mount, this._api, this._i18n, this._defaultTodoEntity,
       );
     }
-    this._shoppingDialog.open(this._currentRecipe, this._servingScaleFactor(), opener);
+    this._shoppingDialog.open(this._recipeWithMissingIngredients(), this._servingScaleFactor(), opener);
+  }
+
+  /** Ingredients checked as available at home are not offered for shopping. */
+  _recipeWithMissingIngredients() {
+    return withoutAvailableIngredients(this._currentRecipe, this._progress.get(this._currentRecipe.id).ingredients);
   }
 
   // ---------------------------------------------------------------------------
@@ -613,7 +637,7 @@ export class RecipePopup {
     // Image — static /local/ file (see CookbookApi.imageUrl)
     const imgBg = this._els.imgBg;
     imgBg.classList.add('metro-dialog__img--hidden');
-    const imgUrl = this._api.imageUrl(recipe.id, recipe.image_mtime || recipe.dateModified || recipe._ha_last_cooked || '');
+    const imgUrl = recipeImageUrl(this._api, recipe) ?? this._placeholder;
     img.src = imgUrl;
     img.onload = () => {
       img.classList.remove('metro-dialog__img--hidden');
@@ -685,14 +709,7 @@ export class RecipePopup {
 
     // Source URL — prominent at the top so the user can jump to the original.
     if (isHttpUrl(recipe.url)) {
-      const section = document.createElement('section');
-      section.className = 'metro-info-section';
-      const heading = document.createElement('h3');
-      heading.id = `${this._dialog.id}-info-source`;
-      heading.className = 'metro-info-section__heading';
-      heading.textContent = this._i18n.t('popup.source');
-      section.setAttribute('aria-labelledby', heading.id);
-      section.appendChild(heading);
+      const section = this._infoSection('source', this._i18n.t('popup.source'));
 
       const link = document.createElement('a');
       link.href = recipe.url;
@@ -711,23 +728,27 @@ export class RecipePopup {
       infoPanel.appendChild(section);
     }
 
+    const details = getRecipeDetails(recipe);
+    if (details.authors.length > 0) {
+      const section = this._infoSection('author', this._i18n.t('popup.author'));
+      const text = document.createElement('p');
+      text.className = 'metro-info-section__text';
+      text.textContent = details.authors.join(', ');
+      section.appendChild(text);
+      infoPanel.appendChild(section);
+    }
+    if (details.cuisines.length > 0) {
+      infoPanel.appendChild(this._infoChipSection('cuisine', this._i18n.t('popup.cuisine'), details.cuisines));
+    }
+    if (details.tools.length > 0) {
+      infoPanel.appendChild(this._infoChipSection('tools', this._i18n.t('popup.tools'), details.tools));
+    }
+
     const tags = recipe.keywords
       ? recipe.keywords.split(',').map((keyword) => keyword.trim()).filter(Boolean)
       : [];
     if (tags.length > 0) {
-      const section = document.createElement('section');
-      const heading = document.createElement('h3');
-      heading.id = `${this._dialog.id}-info-tags`;
-      heading.className = 'metro-info-section__heading';
-      heading.textContent = this._i18n.t('popup.tags');
-      section.setAttribute('aria-labelledby', heading.id);
-      section.className = 'metro-info-section';
-      section.appendChild(heading);
-      const tagList = document.createElement('div');
-      tagList.className = 'metro-meta';
-      tags.forEach((tag) => tagList.appendChild(this._chip(tag)));
-      section.appendChild(tagList);
-      infoPanel.appendChild(section);
+      infoPanel.appendChild(this._infoChipSection('tags', this._i18n.t('popup.tags'), tags));
     }
 
     const nutritionEntries = [
@@ -739,14 +760,7 @@ export class RecipePopup {
     const nutrition = recipe.nutrition || {};
     const availableNutrition = nutritionEntries.filter(([key]) => nutrition[key]);
     if (availableNutrition.length > 0) {
-      const section = document.createElement('section');
-      const heading = document.createElement('h3');
-      heading.id = `${this._dialog.id}-info-nutrition`;
-      heading.className = 'metro-info-section__heading';
-      heading.textContent = this._i18n.t('popup.nutrition');
-      section.setAttribute('aria-labelledby', heading.id);
-      section.className = 'metro-info-section';
-      section.appendChild(heading);
+      const section = this._infoSection('nutrition', this._i18n.t('popup.nutrition'));
       const list = document.createElement('dl');
       list.className = 'metro-info-section__nutrition';
       availableNutrition.forEach(([key, label, unit]) => {
@@ -773,11 +787,10 @@ export class RecipePopup {
     const lc = formatDate(recipe._ha_last_cooked, this._i18n);
     lastCookedEl.textContent = lc ? this._i18n.t('popup.last_cooked', { date: lc }) : '';
 
-    // Cooked button state — use local date (not UTC) to match Nextcloud's stored date
-    const now = new Date();
-    const today = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
-    const lastCooked = (recipe._ha_last_cooked || '').substring(0, 10);
-    this._setCookedState(lastCooked === today);
+    // Cooked button state — local date (not UTC). Undo only applies to a
+    // marking made in this popup session.
+    this._cookedUndo = null;
+    this._setCookedState((recipe._ha_last_cooked || '').substring(0, 10) === localIsoDate());
 
     this._switchTab(this._tabIndex(this._defaultTab));
   }
@@ -791,23 +804,26 @@ export class RecipePopup {
       return;
     }
     const factor = this._servingScaleFactor();
+    const checked = this._progress.get(recipe.id).ingredients;
     const list = document.createElement('ul');
     list.className = 'metro-ingredient-list';
-    ingredients.forEach((item) => {
+    ingredients.forEach((item, index) => {
       const li = document.createElement('li');
       li.className = 'metro-ingredient-list__item';
-      const bullet = document.createElement('span');
-      bullet.className = 'metro-ingredient-list__bullet';
+      const label = document.createElement('label');
+      label.className = 'metro-ingredient-list__label';
+      const checkbox = this._progressCheckbox('ingredient', index, checked.includes(index), recipe.id);
       const text = document.createElement('span');
       text.textContent = this._formatScaledIngredient(item, factor);
-      li.append(bullet, text);
+      label.append(checkbox, text);
+      li.appendChild(label);
       list.appendChild(li);
     });
     ingredientsPanel.appendChild(list);
   }
 
   _formatScaledIngredient(ingredient, factor) {
-    const scaled = scaleGroupedIngredient([{ ingredients: [ingredient], instruction: '' }], factor)[0].ingredients[0];
+    const scaled = scaleGroupedIngredient([{ ingredients: [ingredient], instruction: '' }], factor, this._i18n.locale)[0].ingredients[0];
     return [scaled.amount, scaled.unit, scaled.name, scaled.note ? `(${scaled.note})` : '']
       .filter(Boolean)
       .join(' ');
@@ -863,7 +879,7 @@ export class RecipePopup {
   }
 
   _renderGroupedInstructions(panel, steps, recipeId) {
-    steps = scaleGroupedIngredient(steps, this._servingScaleFactor());
+    steps = scaleGroupedIngredient(steps, this._servingScaleFactor(), this._i18n.locale);
     const progress = this._progress.get(recipeId);
     let ingredientIndex = 0;
     steps.forEach((step, stepIndex) => {
@@ -928,13 +944,6 @@ export class RecipePopup {
       : getServingScaleFactor(this._baseYield, this._targetYield);
   }
 
-  _scaleFlatIngredientText(text, factor) {
-    if (factor === 1 || typeof text !== 'string') return text;
-    const quantity = '(?:\\d+\\s+\\d+\\/\\d+|\\d+\\/\\d+|\\d+(?:[.,]\\d+)?)';
-    const match = text.match(new RegExp(`^(\\s*(?:ca\\.\\s*)?${quantity}(?:\\s*[-–]\\s*${quantity})?)(.*)$`, 'i'));
-    return match ? `${scaleQuantityText(match[1], factor)}${match[2]}` : text;
-  }
-
   _servingsButton(text, label) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -954,6 +963,10 @@ export class RecipePopup {
     this._targetYield = Number.isFinite(parsed) ? Math.max(1, parsed) : 1;
     this._els.servingsTarget.textContent = String(this._targetYield);
     this._updateServingControls();
+    this._rerenderProgressPanels();
+  }
+
+  _rerenderProgressPanels() {
     this._renderStructuredIngredients(this._currentRecipe);
     const instructionView = getInstructionView(this._currentRecipe);
     this._els.instructionsPanel.innerHTML = '';
@@ -980,14 +993,25 @@ export class RecipePopup {
     checkbox.setAttribute('aria-label', this._i18n.t(
       category === 'ingredient' ? 'popup.ingredient_done' : 'popup.step_done',
     ));
+    if (category === 'ingredient') checkbox.dataset.ingredientIndex = String(index);
     checkbox.addEventListener('change', () => {
       if (category === 'ingredient') {
         this._progress.setIngredientDone(recipeId, index, checkbox.checked);
+        this._syncIngredientCheckboxes(index, checkbox.checked);
       } else {
         this._progress.setInstructionDone(recipeId, index, checkbox.checked);
       }
     });
     return checkbox;
+  }
+
+  /** One logical state per ingredient: mirror it in both tabs. */
+  _syncIngredientCheckboxes(index, checked) {
+    [this._els.ingredientsPanel, this._els.instructionsPanel].forEach((panel) => {
+      panel.querySelectorAll('.metro-checkbox').forEach((box) => {
+        if (box.dataset.ingredientIndex === String(index)) box.checked = checked;
+      });
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -1011,21 +1035,9 @@ export class RecipePopup {
    */
   _openDeleteConfirm(recipe) {
     const name = recipe.name || '';
-    const dialog = document.createElement('dialog');
-    dialog.className = 'metro-dialog metro-confirm';
-
-    const body = document.createElement('div');
-    body.className = 'metro-confirm__body';
-
-    const heading = document.createElement('h2');
-    heading.className = 'metro-confirm__title';
-    heading.textContent = this._i18n.t('popup.delete_title');
-    body.appendChild(heading);
-
-    const info = document.createElement('p');
-    info.className = 'metro-confirm__text';
-    info.textContent = this._i18n.t('popup.delete_help');
-    body.appendChild(info);
+    const { dialog, body, heading, info } = this._confirmShell(
+      this._i18n.t('popup.delete_title'), this._i18n.t('popup.delete_help'),
+    );
 
     const nameRow = document.createElement('div');
     nameRow.className = 'metro-confirm__name-row';
@@ -1049,20 +1061,10 @@ export class RecipePopup {
     input.placeholder = this._i18n.t('popup.recipe_name');
     body.appendChild(input);
 
-    const footer = document.createElement('div');
-    footer.className = 'metro-dialog__footer metro-confirm__footer';
-    const cancel = document.createElement('button');
-    cancel.type = 'button';
-    cancel.className = 'metro-btn';
-    cancel.textContent = this._i18n.t('common.cancel');
-    const confirm = document.createElement('button');
-    confirm.type = 'button';
-    confirm.className = 'metro-btn metro-btn--danger';
-    confirm.textContent = this._i18n.t('popup.confirm_delete');
+    const { cancel, confirm } = this._confirmFooter(
+      body, this._i18n.t('common.cancel'), this._i18n.t('popup.confirm_delete'),
+    );
     confirm.disabled = true;
-    footer.append(cancel, confirm);
-    body.appendChild(footer);
-    dialog.appendChild(body);
 
     const cleanup = () => { if (dialog.open) dialog.close(); dialog.remove(); };
     this._deleteDialogElements = { heading, info, copy: copyBtn, input, cancel, confirm };
@@ -1081,6 +1083,96 @@ export class RecipePopup {
     this._mount.appendChild(dialog);
     dialog.showModal();
     input.focus();
+  }
+
+  /** Labelled Info-tab section; `key` makes the heading id unique. */
+  _infoSection(key, title) {
+    const section = document.createElement('section');
+    section.className = 'metro-info-section';
+    const heading = document.createElement('h3');
+    heading.id = `${this._dialog.id}-info-${key}`;
+    heading.className = 'metro-info-section__heading';
+    heading.textContent = title;
+    section.setAttribute('aria-labelledby', heading.id);
+    section.appendChild(heading);
+    return section;
+  }
+
+  _infoChipSection(key, title, values) {
+    const section = this._infoSection(key, title);
+    const list = document.createElement('div');
+    list.className = 'metro-meta';
+    values.forEach(value => list.appendChild(this._chip(value)));
+    section.appendChild(list);
+    return section;
+  }
+
+  /** Shared modal shell for confirmation dialogs (title + help text). */
+  _confirmShell(title, text) {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'metro-dialog metro-confirm';
+    const body = document.createElement('div');
+    body.className = 'metro-confirm__body';
+    const heading = document.createElement('h2');
+    heading.className = 'metro-confirm__title';
+    heading.textContent = title;
+    const info = document.createElement('p');
+    info.className = 'metro-confirm__text';
+    info.textContent = text;
+    body.append(heading, info);
+    dialog.appendChild(body);
+    return { dialog, body, heading, info };
+  }
+
+  _confirmFooter(body, cancelLabel, confirmLabel) {
+    const footer = document.createElement('div');
+    footer.className = 'metro-dialog__footer metro-confirm__footer';
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'metro-btn';
+    cancel.textContent = cancelLabel;
+    const confirm = document.createElement('button');
+    confirm.type = 'button';
+    confirm.className = 'metro-btn metro-btn--danger';
+    confirm.textContent = confirmLabel;
+    footer.append(cancel, confirm);
+    body.appendChild(footer);
+    return { cancel, confirm };
+  }
+
+  _hasUnsavedChanges() {
+    return this._editorMode && this._editor?.isDirty?.() === true;
+  }
+
+  /** Close the dialog, asking first when the editor has unsaved changes. */
+  _requestClose() {
+    if (this._hasUnsavedChanges()) this._openDiscardConfirm();
+    else this.close();
+  }
+
+  _openDiscardConfirm() {
+    if (this._discardDialog?.open) return;
+    const t = this._i18n.t;
+    const { dialog, body } = this._confirmShell(t('popup.discard_title'), t('popup.discard_help'));
+    const { cancel: keep, confirm: discard } = this._confirmFooter(
+      body, t('popup.keep_editing'), t('popup.discard_changes'),
+    );
+    const cleanup = () => {
+      if (dialog.open) dialog.close();
+      dialog.remove();
+      this._discardDialog = null;
+    };
+    keep.addEventListener('click', cleanup);
+    dialog.addEventListener('click', event => { if (event.target === dialog) cleanup(); });
+    discard.addEventListener('click', () => {
+      cleanup();
+      this.close();
+    });
+    this._discardDialog = dialog;
+    this._discardDialogElements = { keep, discard };
+    this._mount.appendChild(dialog);
+    dialog.showModal();
+    keep.focus();
   }
 
   async _copyToClipboard(text, button) {
@@ -1144,30 +1236,65 @@ export class RecipePopup {
     }
   }
 
+  /** Toggle: mark as cooked today, or undo a marking made in this popup. */
+  async _onCookedClick() {
+    if (this._cookedUndo) await this._undoMarkCooked();
+    else await this._onMarkCooked();
+  }
+
   async _onMarkCooked() {
     if (!this._currentRecipe) return;
-    const now = new Date();
-    const today = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+    const today = localIsoDate();
+    if ((this._currentRecipe._ha_last_cooked || '').substring(0, 10) === today) return;
+    const recipeId = this._currentRecipe.id;
+    const undo = {
+      lastCooked: this._currentRecipe._ha_last_cooked ?? null,
+      progress: this._progress.get(recipeId),
+    };
     try {
-      await this._api.updateRecipeMeta(this._currentRecipe.id, { lastCooked: today });
-      // Update in-memory recipe so button stays green without reload
-      this._currentRecipe._ha_last_cooked = today;
-      this._els.lastCookedEl.textContent = this._i18n.t('popup.last_cooked', {
-        date: formatDate(today, this._i18n),
-      });
-      this._setCookedState(true);
-      this._progress.clear(this._currentRecipe.id);
+      await this._api.updateRecipeMeta(recipeId, { lastCooked: today });
+      this._cookedUndo = undo;
+      this._applyLastCooked(today);
+      this._progress.clear(recipeId);
       this._resetProgressControls();
-      this._api._cache.delete(`recipe:${this._currentRecipe.id}`);
     } catch (err) {
       console.error('[cookbook-card] Datum speichern fehlgeschlagen:', err);
       this._showActionError(err);
     }
   }
 
+  async _undoMarkCooked() {
+    const undo = this._cookedUndo;
+    if (!this._currentRecipe || !undo) return;
+    const recipeId = this._currentRecipe.id;
+    try {
+      await this._api.updateRecipeMeta(recipeId, { lastCooked: undo.lastCooked });
+      this._cookedUndo = null;
+      this._applyLastCooked(undo.lastCooked);
+      undo.progress.ingredients.forEach(index => this._progress.setIngredientDone(recipeId, index, true));
+      undo.progress.instructions.forEach(index => this._progress.setInstructionDone(recipeId, index, true));
+      this._rerenderProgressPanels();
+    } catch (err) {
+      console.error('[cookbook-card] Datum speichern fehlgeschlagen:', err);
+      this._showActionError(err);
+    }
+  }
+
+  /** Update the in-memory recipe and the last-cooked UI without a reload. */
+  _applyLastCooked(value) {
+    if (value) this._currentRecipe._ha_last_cooked = value;
+    else delete this._currentRecipe._ha_last_cooked;
+    const date = formatDate(value, this._i18n);
+    this._els.lastCookedEl.textContent = date ? this._i18n.t('popup.last_cooked', { date }) : '';
+    this._setCookedState((value || '').substring(0, 10) === localIsoDate());
+    this._api._cache?.delete(`recipe:${this._currentRecipe.id}`);
+  }
+
   _resetProgressControls() {
-    this._els.instructionsPanel.querySelectorAll('input[type="checkbox"]').forEach((checkbox) => {
-      checkbox.checked = false;
+    [this._els.ingredientsPanel, this._els.instructionsPanel].forEach((panel) => {
+      panel.querySelectorAll('.metro-checkbox').forEach((checkbox) => {
+        checkbox.checked = false;
+      });
     });
   }
 
@@ -1175,6 +1302,8 @@ export class RecipePopup {
     const btn = this._els?.cookedBtn;
     if (!btn) return;
     btn.dataset.cooked = cooked ? 'true' : 'false';
+    btn.setAttribute('aria-pressed', cooked ? 'true' : 'false');
+    btn.title = this._cookedUndo ? this._i18n.t('popup.today_cooked_undo') : '';
     btn.textContent = cooked
       ? this._i18n.t('popup.today_cooked_done')
       : this._i18n.t('popup.today_cooked');

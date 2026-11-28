@@ -149,11 +149,24 @@ export function recipeFromFormState(state, mode = 'add') {
   return serialized;
 }
 
+const POSITIVE_INTEGER_TEXT = /^\d+$/;
+
+function isValidYieldText(value) {
+  const text = textValue(value).trim();
+  return text === '' || (POSITIVE_INTEGER_TEXT.test(text) && Number(text) > 0);
+}
+
+function isValidYieldValue(value) {
+  return value === undefined || value === null || value === ''
+    || (Number.isInteger(value) && value > 0);
+}
+
 export function validateFormState(state) {
   if (!textValue(state.name).trim()) return ['recipe_name_required'];
   if (!Array.isArray(state.steps) || state.steps.length === 0) {
     return ['recipe_step_required'];
   }
+  if (!isValidYieldText(state.recipeYield)) return ['recipe_yield_invalid'];
   // Steps may legitimately have no ingredients (e.g. finishing/serving steps
   // where everything was already used).
   return [];
@@ -194,6 +207,7 @@ export function validateRecipeJson(text) {
 
   const errors = [];
   if (!textValue(recipe.name).trim()) errors.push('recipe_name_required');
+  if (!isValidYieldValue(recipe.recipeYield)) errors.push('recipe_yield_invalid');
 
   const steps = recipe.recipeInstructions;
   if (!Array.isArray(steps) || steps.length === 0) {

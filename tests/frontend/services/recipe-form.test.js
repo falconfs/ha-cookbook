@@ -137,6 +137,26 @@ test('requires at least one step', () => {
   assert.deepEqual(validateFormState(state), ['recipe_step_required']);
 });
 
+test('requires the yield to be empty or a positive whole number', () => {
+  ['0', '-3', '2.5', 'abc'].forEach((value) => {
+    const state = validFormState();
+    state.recipeYield = value;
+    assert.deepEqual(validateFormState(state), ['recipe_yield_invalid'], value);
+  });
+  ['', '4', ' 12 '].forEach((value) => {
+    const state = validFormState();
+    state.recipeYield = value;
+    assert.deepEqual(validateFormState(state), [], value);
+  });
+});
+
+test('JSON validation rejects a yield that is not a positive whole number', () => {
+  const base = { name: 'A', recipeInstructions: [{ instruction: 'x', ingredients: [] }] };
+  assert.deepEqual(validateRecipeJson(JSON.stringify({ ...base, recipeYield: 2.5 })).errors, ['recipe_yield_invalid']);
+  assert.equal(validateRecipeJson(JSON.stringify({ ...base, recipeYield: 4 })).ok, true);
+  assert.equal(validateRecipeJson(JSON.stringify({ ...base, recipeYield: null })).ok, true);
+});
+
 test('allows steps without ingredients (e.g. finishing steps)', () => {
   const state = validFormState();
   state.steps = [

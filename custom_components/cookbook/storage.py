@@ -7,6 +7,24 @@ from pathlib import Path
 import anyio
 
 
+def _ingredient_names(recipe: dict[str, object]) -> list[str]:
+    """Unique ingredient names (first spelling wins) for client-side search."""
+    names: list[str] = []
+    seen: set[str] = set()
+    steps = recipe.get("recipeInstructions")
+    for step in steps if isinstance(steps, list) else []:
+        ingredients = step.get("ingredients") if isinstance(step, dict) else None
+        for ingredient in ingredients if isinstance(ingredients, list) else []:
+            name = ingredient.get("name") if isinstance(ingredient, dict) else None
+            if not isinstance(name, str) or not name.strip():
+                continue
+            key = name.strip().casefold()
+            if key not in seen:
+                seen.add(key)
+                names.append(name.strip())
+    return names
+
+
 class RecipeStore:
     def __init__(self, root: Path) -> None:
         self._root = root
@@ -128,6 +146,7 @@ class RecipeStore:
                     "dateCreated": recipe.get("dateCreated", ""),
                     "dateModified": recipe.get("dateModified", ""),
                     "image_mtime": self._image_mtime(recipe_dir.name),
+                    "ingredient_names": _ingredient_names(recipe),
                 }
             )
         return result

@@ -10,7 +10,9 @@ import {
   SORT_OPTIONS,
   DEFAULT_SORT,
 } from '../services/recipe-logic.js';
+import { recipeImageUrl } from '../services/api.js';
 import { createI18n } from '../i18n/i18n.js';
+import { collectTags, recipeHasTag, recipeMatchesQuery } from '../services/recipe-search.js';
 
 const PALETTE_SIZE = 10;
 
@@ -191,7 +193,7 @@ export class GridView {
     this._container.appendChild(this._toolbar);
 
     this._toolbar.querySelector('.metro-search').addEventListener('input', (e) => {
-      this._searchValue = e.target.value.toLowerCase().trim();
+      this._searchValue = e.target.value;
       this._applyFilter();
     });
     this._toolbar.querySelectorAll('.metro-select')[0].addEventListener('change', (e) => {
@@ -252,14 +254,11 @@ export class GridView {
     const tag = this._tagValue;
 
     const filtered = this._recipes.filter((r) => {
-      const matchQ   = !q   || String(r.id || '').toLowerCase().includes(q)
-                            || (r.name || '').toLowerCase().includes(q)
-                            || (r.recipeCategory || '').toLowerCase().includes(q)
-                            || (r.keywords || '').toLowerCase().includes(q);
+      const matchQ   = recipeMatchesQuery(r, q);
       // '*' is the API's "no category" marker → match recipes without a category.
       const matchCat = !cat
         || (cat === '*' ? !(r.recipeCategory || '') : r.recipeCategory === cat);
-      const matchTag = !tag || (r.keywords || '').split(',').map((k) => k.trim()).includes(tag);
+      const matchTag = !tag || recipeHasTag(r, tag);
       return matchQ && matchCat && matchTag;
     });
 
@@ -322,7 +321,7 @@ export class GridView {
       }
     };
     // Set src after attaching handlers
-    img.src = this._api.imageUrl(stub.id, stub.image_mtime || stub.dateModified || '');
+    img.src = recipeImageUrl(this._api, stub) ?? this._placeholder;
     tile.appendChild(img);
 
     const placeholder = document.createElement('div');
@@ -377,13 +376,9 @@ export class GridView {
       catSel.appendChild(o);
     });
 
-    const tagSet = new Set();
-    this._recipes.forEach((r) => {
-      (r.keywords || '').split(',').forEach((k) => { const t = k.trim(); if (t) tagSet.add(t); });
-    });
     const tagSel = this._toolbar.querySelectorAll('.metro-select')[1];
     tagSel.innerHTML = `<option value="">${this._i18n.t('grid.all_tags')}</option>`;
-    [...tagSet].sort().forEach((tag) => {
+    collectTags(this._recipes, this._i18n.locale).forEach((tag) => {
       const o = document.createElement('option');
       o.value = tag; o.textContent = tag;
       tagSel.appendChild(o);

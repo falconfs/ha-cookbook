@@ -20,7 +20,7 @@ function formatQuantity(value) {
   return value.toFixed(10).replace(/0+$/, '').replace(/\.$/, '');
 }
 
-export function prepareShoppingIngredients(ingredients, factor = 1) {
+export function prepareShoppingIngredients(ingredients, factor = 1, locale) {
   const combined = new Map();
   (Array.isArray(ingredients) ? ingredients : []).forEach((ingredient) => {
     const item = {
@@ -42,7 +42,7 @@ export function prepareShoppingIngredients(ingredients, factor = 1) {
     bucket.push(item);
     combined.set(key, bucket);
   });
-  return [...combined.values()].flat().map(item => scaleFlatIngredient(item, factor));
+  return [...combined.values()].flat().map(item => scaleFlatIngredient(item, factor, locale));
 }
 
 export function findExistingIngredientNames(ingredients, todoItems) {
@@ -60,4 +60,15 @@ export function formatIngredientDescription(ingredient) {
     .map(value => String(value ?? '').trim())
     .filter(Boolean)
     .join(' ');
+}
+
+/** Remove ingredients checked as available, addressed by their flat index across all steps. */
+export function withoutAvailableIngredients(recipe, availableIndexes) {
+  const available = new Set(availableIndexes);
+  let index = 0;
+  const recipeInstructions = (recipe.recipeInstructions || []).map(step => ({
+    ...step,
+    ingredients: (step.ingredients || []).filter(() => !available.has(index++)),
+  }));
+  return { ...recipe, recipeInstructions };
 }

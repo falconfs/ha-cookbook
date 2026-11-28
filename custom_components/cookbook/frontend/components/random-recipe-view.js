@@ -39,6 +39,7 @@ import {
   parseRotationDuration,
   pickRandomRecipe,
 } from '../services/random-logic.js';
+import { recipeImageUrl } from '../services/api.js';
 import { categoryColorIndex } from './grid-view.js';
 import { computeNewRecipeIds } from '../services/recipe-logic.js';
 import { createI18n } from '../i18n/i18n.js';
@@ -222,7 +223,7 @@ export class RandomRecipeView {
       }
     };
     // Set src after attaching handlers so a cached image cannot slip past onload.
-    img.src = this._api.imageUrl(recipe.id, recipe.image_mtime || recipe.dateModified || '');
+    img.src = recipeImageUrl(this._api, recipe) ?? this._placeholder;
     tile.appendChild(img);
 
     const placeholder = document.createElement('div');

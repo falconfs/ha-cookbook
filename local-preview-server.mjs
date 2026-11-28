@@ -22,6 +22,10 @@ async function recipes() {
       _ha_rating: recipe._ha_rating,
       dateCreated: recipe.dateCreated,
       dateModified: recipe.dateModified,
+      ingredient_names: [...new Set((recipe.recipeInstructions || [])
+        .flatMap(step => step?.ingredients || [])
+        .map(ingredient => String(ingredient?.name || '').trim())
+        .filter(Boolean))],
     };
   }));
 }

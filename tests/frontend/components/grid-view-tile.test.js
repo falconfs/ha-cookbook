@@ -76,10 +76,10 @@ class FakeElement {
 }
 
 const STUBS = [
-  { id: '1', name: 'Suppe',     recipeCategory: 'Suppe',       keywords: 'schnell', image_mtime: 'mtime1' },
-  { id: '2', name: 'Curry',     recipeCategory: 'Hauptgericht', keywords: 'vegan', dateModified: 'mod2' },
-  { id: '3', name: 'Nachtisch', recipeCategory: '',             keywords: '' },
-  { id: '4', name: 'Kuchen',    recipeCategory: 'Dessert',      keywords: 'süß', image_mtime: 'mtime4', dateModified: 'mod4' },
+  { id: '1', name: 'Suppe',     recipeCategory: 'Suppe',       keywords: 'schnell', image_mtime: 101 },
+  { id: '2', name: 'Curry',     recipeCategory: 'Hauptgericht', keywords: 'vegan', dateModified: '2026-01-01T00:00:00' },
+  { id: '3', name: 'Nachtisch', recipeCategory: '',             keywords: '', image_mtime: null },
+  { id: '4', name: 'Kuchen',    recipeCategory: 'Dessert',      keywords: 'süß', image_mtime: 104, dateModified: 'mod4' },
 ];
 
 function createApi() {
@@ -99,7 +99,7 @@ function createApi() {
 function createView() {
   const { api, imageCalls } = createApi();
   const container = new FakeElement('main');
-  const view = new GridView(container, api, () => {}, '', 30, undefined, {
+  const view = new GridView(container, api, () => {}, 'placeholder.png', 30, undefined, {
     i18n: createI18n({ locale: 'de' }),
   });
   return { container, view, imageCalls };
@@ -132,7 +132,7 @@ test('tile structure: role, tabindex, aria-label, image, placeholder, overlay', 
   const [img, placeholder, overlay] = tile.children;
   assert.equal(img.className, 'metro-tile__img');
   assert.equal(img.alt, 'Suppe');
-  assert.equal(img.src, '/img/1?v=mtime1');
+  assert.equal(img.src, '/img/1?v=101');
   assert.equal(placeholder.className, 'metro-tile__placeholder');
   assert.equal(placeholder.textContent, '🍽️');
   assert.equal(overlay.className, 'metro-tile__overlay');
@@ -142,20 +142,19 @@ test('tile structure: role, tabindex, aria-label, image, placeholder, overlay', 
   assert.equal(overlay.children[1].textContent, 'Suppe');
 });
 
-test('tile image src prefers image_mtime over dateModified and falls back to empty', () => {
+test('tile image uses the integer image_mtime and skips the endpoint for recipes without image', () => {
   const { view, imageCalls } = createView();
   renderTiles(view, STUBS);
 
   assert.deepEqual(imageCalls, [
-    ['1', 'mtime1'],
-    ['2', 'mod2'],
-    ['3', ''],
-    ['4', 'mtime4'],
+    ['1', 101],
+    ['2', undefined],
+    ['4', 104],
   ]);
-  assert.equal(view._grid.children[0].children[0].src, '/img/1?v=mtime1');
-  assert.equal(view._grid.children[1].children[0].src, '/img/2?v=mod2');
-  assert.equal(view._grid.children[2].children[0].src, '/img/3?v=');
-  assert.equal(view._grid.children[3].children[0].src, '/img/4?v=mtime4');
+  assert.equal(view._grid.children[0].children[0].src, '/img/1?v=101');
+  assert.equal(view._grid.children[1].children[0].src, '/img/2?v=undefined');
+  assert.equal(view._grid.children[2].children[0].src, 'placeholder.png');
+  assert.equal(view._grid.children[3].children[0].src, '/img/4?v=104');
 });
 
 test('tile category color classes are deterministic per category', () => {

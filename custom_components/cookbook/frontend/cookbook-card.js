@@ -1,5 +1,5 @@
 /**
- * Cookbook cards v6.0.0 — plain custom elements with Shadow DOM-safe styles.
+ * Cookbook cards — plain custom elements with Shadow DOM-safe styles.
  */
 
 import { CookbookApi }  from './services/api.js';
@@ -16,12 +16,21 @@ import { createI18n, resolveLocale } from './i18n/i18n.js';
 
 const CARD_BASE_URL   = new URL('.', import.meta.url).href;
 const PLACEHOLDER_URL = `${CARD_BASE_URL}recipe_placeholder.png`;
-const CARD_VERSION    = '6.0.0';
+const DEV_CARD_VERSION = 'dev';
+
+/** The integration serves the frontend under /cookbook/frontend/<manifest version>/. */
+export function cardVersionFromUrl(moduleUrl) {
+  const match = new URL(moduleUrl).pathname.match(/\/cookbook\/frontend\/([^/]+)\//);
+  return match ? decodeURIComponent(match[1]) : DEV_CARD_VERSION;
+}
+
+const CARD_VERSION    = cardVersionFromUrl(import.meta.url);
 
 // URL query parameter used to deep-link an open recipe dialog, e.g.
 // /lovelace/kochbuch?recipe=123 . The HA Lovelace router preserves unknown
 // query params across view navigation, so this survives normal navigation.
 const RECIPE_URL_PARAM  = 'recipe';
+const AI_TASK_FEATURE_GENERATE_DATA = 1;
 const DEFAULT_NEW_DAYS  = 30;
 const GRID_COLUMNS_MIN = 1;
 const GRID_COLUMNS_MAX = 12;
@@ -30,6 +39,8 @@ const GRID_COLUMNS_TABLET_DEFAULT = 2;
 const GRID_COLUMNS_DESKTOP_DEFAULT = 3;
 const GRID_TABLET_MIN_WIDTH = 600;
 const GRID_DESKTOP_MIN_WIDTH = 1024;
+const LEGACY_COLUMNS_KEY = 'columns';
+let legacyColumnsWarningShown = false;
 
 function createCardI18n(hass, config) {
   return createI18n({ locale: resolveLocale(hass, config?.language) });
@@ -64,6 +75,8 @@ function injectMetroShadowStyles(shadowRoot) {
   --metro-overlay: rgba(0, 0, 0, 0.75);
   --metro-dialog-shadow: 0 8px 32px var(--shadow-color, rgba(0, 0, 0, 0.5));
 }
+
+[hidden] { display: none !important; }
 
 ` + `/* =============================================================================
    Metro Design System — Cookbook Card
@@ -527,10 +540,25 @@ function injectMetroShadowStyles(shadowRoot) {
   resize: vertical;
 }
 
-.metro-form-json__actions {
+.metro-form-json__actions,
+.metro-form-json__confirm {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin-top: 8px;
+}
+
+.metro-form-json__paste {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 72px;
+  margin-top: 8px;
+  padding: 8px;
+  border: 2px dashed var(--metro-border);
+  background: var(--metro-surface-raised);
+  color: var(--metro-text);
+  font: inherit;
 }
 
 /* CodeMirror sizing inside the JSON editor host */
@@ -1148,48 +1176,13 @@ function injectMetroShadowStyles(shadowRoot) {
   letter-spacing: 0.5px;
 }
 
-.metro-actions {
+.metro-serving-calculator {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 8px 20px 12px;
-}
-
-.metro-serving-calculator {
-  align-items: center;
-  display: flex;
-  gap: 4px;
   margin-left: auto;
-}
-
-.metro-serving-calculator__target {
-  background: var(--metro-surface);
-  border: 2px solid var(--metro-border);
-  box-sizing: border-box;
-  color: var(--metro-text);
-  font: inherit;
-  min-width: 52px;
-  padding: 4px 6px;
-  text-align: center;
-}
-
-.metro-serving-calculator__target:focus-visible,
-.metro-serving-calculator__button:focus-visible {
-  outline: 2px solid var(--metro-accent);
-  outline-offset: 2px;
-}
-
-.metro-serving-calculator__button {
-  min-width: 30px;
-  padding-left: 6px;
-  padding-right: 6px;
-}
-
-.metro-serving-calculator__button:disabled,
-.metro-serving-calculator__target:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
+  min-width: 0;
 }
 
 /* -----------------------------------------------------------------------------
@@ -1293,12 +1286,16 @@ function injectMetroShadowStyles(shadowRoot) {
   border-bottom: none;
 }
 
-.metro-ingredient-list__bullet {
-  width: 8px;
-  height: 8px;
-  background: var(--metro-accent);
-  flex-shrink: 0;
-  margin-top: 5px;
+.metro-ingredient-list__label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.metro-ingredient-list__label:has(.metro-checkbox:checked) > span {
+  color: var(--metro-text-muted);
+  text-decoration: line-through;
 }
 
 .metro-step-list {
@@ -1471,6 +1468,11 @@ function injectMetroShadowStyles(shadowRoot) {
   padding-top: 0;
 }
 
+.metro-info-section__text {
+  margin: 0;
+  font-size: 14px;
+}
+
 .metro-info-section__heading {
   color: var(--metro-text-muted);
   font-size: 11px;
@@ -1595,19 +1597,48 @@ function injectMetroShadowStyles(shadowRoot) {
   text-align: right;
 }
 
+/* Mobile recipe popup actions */
+@media (max-width: 640px) {
+  .metro-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .metro-actions > .metro-btn {
+    width: 100%;
+    min-height: 44px;
+    font-size: 13px;
+  }
+  .metro-actions__shopping {
+    justify-content: center;
+  }
+  .metro-actions__last-cooked {
+    text-align: left;
+  }
+  .metro-actions__delete {
+    order: 99;
+    margin-top: 12px;
+  }
+  .metro-actions__error {
+    order: 100;
+  }
+  .metro-rating__star {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .metro-serving-calculator {
+    margin-left: 0;
+  }
+  .metro-serving-calculator__button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 .metro-actions__error {
   min-height: 0;
   flex-basis: 100%;
   align-items: flex-start;
   text-align: left;
-}
-
-.metro-serving-calculator {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  min-width: 0;
 }
 
 .metro-serving-calculator > span {
@@ -1952,7 +1983,6 @@ class CookbookCard extends HTMLElement {
     this._mounted  = false;
     this._syncing  = false;
     this._resizeObserver = null;
-    this._legacyColumnsWarningShown = false;
 
     // URL deep-link state. _currentRecipeId is the recipe currently reflected in
     // the URL; _syncingUrl guards against feedback loops between our own URL
@@ -2054,7 +2084,7 @@ class CookbookCard extends HTMLElement {
       recipeViewConfig,
       {
         onDelete: recipe => this._deleteRecipe(recipe),
-        onSaved: () => this._refreshAfterCrud(),
+        onSaved: id => this._onRecipeSaved(id),
         i18n: this._i18n,
         defaultTodoEntity: this._config?.default_todo_entity,
       }
@@ -2147,6 +2177,15 @@ class CookbookCard extends HTMLElement {
     await this._grid.revalidate();
   }
 
+  /** After save the popup reopens the recipe; keep the deep link in sync. */
+  async _onRecipeSaved(id) {
+    if (id != null) {
+      this._currentRecipeId = String(id);
+      this._writeRecipeParam(String(id));
+    }
+    await this._refreshAfterCrud();
+  }
+
   /** Popup closed (any path): drop the URL parameter. */
   _onPopupClosed() {
     this._currentRecipeId = null;
@@ -2157,11 +2196,12 @@ class CookbookCard extends HTMLElement {
   async _openFromUrl() {
     const id = this._readRecipeParam();
     if (!id) return;
-    // Only open if the recipe actually exists in the current list; otherwise
-    // strip the parameter silently and show the normal grid.
+    // Only open if the recipe exists in the current list; otherwise strip the
+    // parameter and explain why the dialog did not open.
     const exists = (this._grid?._recipes || []).some(r => String(r.id) === id);
     if (!exists) {
       this._writeRecipeParam(null);
+      this._grid?._showError(id, true, 'grid.recipe_not_found');
       return;
     }
     this._currentRecipeId = id;
@@ -2222,9 +2262,9 @@ class CookbookCard extends HTMLElement {
   }
 
   _warnLegacyColumnsConfig() {
-    if (!Object.hasOwn(this._config || {}, 'columns') || this._legacyColumnsWarningShown) return;
+    if (!Object.hasOwn(this._config || {}, LEGACY_COLUMNS_KEY) || legacyColumnsWarningShown) return;
     console.warn('cookbook-card: config key "columns" is ignored. Use columns_mobile, columns_tablet and columns_desktop instead.');
-    this._legacyColumnsWarningShown = true;
+    legacyColumnsWarningShown = true;
   }
 
   _observeColumnContainer() {
@@ -2320,9 +2360,13 @@ class CookbookCardEditor extends HTMLElement {
   }
 
   /** Available ai_task.* entity ids from hass, for the datalist. */
+  /** AI Task entities with the GENERATE_DATA feature bit (ai_task AITaskEntityFeature). */
   _aiTaskEntities() {
     const states = this._hass?.states || {};
-    return Object.keys(states).filter((id) => id.startsWith('ai_task.')).sort();
+    return Object.keys(states)
+      .filter(id => id.startsWith('ai_task.'))
+      .filter(id => (Number(states[id]?.attributes?.supported_features) & AI_TASK_FEATURE_GENERATE_DATA) !== 0)
+      .sort();
   }
 
   _refreshAiOptions() {
@@ -2502,6 +2546,7 @@ class CookbookCardEditor extends HTMLElement {
   /** Emit config-changed, coercing empty number/text to a removed key. */
   _onControlChange(name, rawValue, isNumber) {
     const next = { ...this._config };
+    delete next[LEGACY_COLUMNS_KEY];
     if (isNumber) {
       const num = Number(rawValue);
       if (rawValue === '' || Number.isNaN(num)) delete next[name];

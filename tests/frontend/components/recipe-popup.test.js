@@ -239,6 +239,98 @@ test('scrolls the recipe image together with the dialog content', () => {
   assert.notEqual(popup._els.header.parentElement, popup._dialog);
 });
 
+function createChecklistPopup() {
+  const { mount, popup } = createPopup();
+  const recipe = createRecipe({
+    recipeYield: 2,
+    recipeInstructions: [
+      { instruction: 'Schneiden.', ingredients: [
+        { name: 'Tomaten', amount: '2', unit: '', note: '' },
+        { name: 'Zwiebel', amount: '1', unit: '', note: 'rot' },
+      ] },
+      { instruction: 'Kochen.', ingredients: [{ name: 'Salz', amount: '', unit: '', note: '' }] },
+    ],
+  });
+  popup._currentRecipe = recipe;
+  popup._populate(recipe);
+  return { mount, popup, recipe };
+}
+
+function ingredientCheckboxes(panel) {
+  return panel.querySelectorAll('.metro-checkbox').filter(box => box.dataset.ingredientIndex !== undefined);
+}
+
+test('ingredients tab renders one accessible checkbox per ingredient', () => {
+  const { popup } = createChecklistPopup();
+  const boxes = ingredientCheckboxes(popup._els.ingredientsPanel);
+  assert.equal(boxes.length, 3);
+  assert.equal(boxes[1].getAttribute('aria-label'), 'Zutat erledigt');
+  assert.match(popup._els.ingredientsPanel.textContent, /1 Zwiebel \(rot\)/);
+});
+
+test('ingredient checks are shared between the ingredients and steps tabs', () => {
+  const { popup, recipe } = createChecklistPopup();
+  const [, onion] = ingredientCheckboxes(popup._els.ingredientsPanel);
+  onion.checked = true;
+  onion.dispatchEvent({ type: 'change' });
+
+  assert.deepEqual(popup._progress.get(recipe.id).ingredients, [1]);
+  const stepBoxes = ingredientCheckboxes(popup._els.instructionsPanel);
+  assert.equal(stepBoxes[1].checked, true);
+
+  stepBoxes[1].checked = false;
+  stepBoxes[1].dispatchEvent({ type: 'change' });
+  assert.equal(ingredientCheckboxes(popup._els.ingredientsPanel)[1].checked, false);
+});
+
+test('changing servings keeps ingredient checks in both tabs', () => {
+  const { popup } = createChecklistPopup();
+  const [tomatoes] = ingredientCheckboxes(popup._els.ingredientsPanel);
+  tomatoes.checked = true;
+  tomatoes.dispatchEvent({ type: 'change' });
+  popup._setTargetYield(4);
+  assert.equal(ingredientCheckboxes(popup._els.ingredientsPanel)[0].checked, true);
+  assert.equal(ingredientCheckboxes(popup._els.instructionsPanel)[0].checked, true);
+  assert.match(popup._els.ingredientsPanel.textContent, /4 Tomaten/);
+});
+
+test('cooked marking clears ingredient checks in the ingredients tab', async () => {
+  const { popup } = createChecklistPopup();
+  popup._api = { ...popup._api, updateRecipeMeta: async () => ({}) };
+  const [tomatoes] = ingredientCheckboxes(popup._els.ingredientsPanel);
+  tomatoes.checked = true;
+  tomatoes.dispatchEvent({ type: 'change' });
+  await popup._onMarkCooked();
+  assert.equal(ingredientCheckboxes(popup._els.ingredientsPanel)[0].checked, false);
+});
+
+test('shopping dialog only offers ingredients that are not checked as available', () => {
+  const { popup } = createChecklistPopup();
+  const [tomatoes] = ingredientCheckboxes(popup._els.ingredientsPanel);
+  tomatoes.checked = true;
+  tomatoes.dispatchEvent({ type: 'change' });
+  popup._els.shoppingBtn.click();
+  assert.deepEqual(popup._shoppingDialog._ingredients.map(item => item.name), ['Zwiebel', 'Salz']);
+});
+
+test('opening twice or while detached does not call showModal on an open or disconnected dialog', async () => {
+  const { popup } = createPopup();
+  let calls = 0;
+  popup._dialog.showModal = function () {
+    if (this.open) throw new Error('already open');
+    if (this.isConnected === false) throw new Error('not in a Document');
+    calls += 1;
+    this.open = true;
+  };
+  popup._dialog.isConnected = false;
+  await popup.open('r1');
+  assert.equal(calls, 0);
+  popup._dialog.isConnected = true;
+  await popup.open('r1');
+  await popup.open('r1');
+  assert.equal(calls, 1);
+});
+
 test('opens a separate shopping dialog from the recipe actions', () => {
   const { mount, popup } = createPopup();
 
@@ -413,6 +505,21 @@ test('renders the source link directly after the description with secure attribu
   assert.equal(link.getAttribute('rel'), 'noopener noreferrer');
 });
 
+test('Info tab shows author, cuisine and kitchen tools when present', () => {
+  const { popup } = createPopup();
+  popup._populate(createRecipe({
+    author: { '@type': 'Person', name: 'Anna' },
+    recipeCuisine: ['Deutsch'],
+    tool: ['Topf', 'Sieb'],
+  }));
+  const sections = popup._els.infoPanel.querySelectorAll('section');
+  const headings = sections.map((section) => section.querySelector('h3').textContent);
+  assert.deepEqual(headings, ['Quelle', 'Autor', 'Küche', 'Küchengeräte', 'Tags', 'Nährwerte']);
+  assert.match(sections[1].textContent, /Anna/);
+  assert.match(sections[2].textContent, /Deutsch/);
+  assert.equal(sections[3].querySelectorAll('.metro-chip').length, 2);
+});
+
 test('omits the source link for non-http(s) URL schemes', () => {
   const { popup } = createPopup();
   popup._populate(createRecipe({ url: 'javascript:alert(1)' }));
@@ -515,10 +622,23 @@ test('scales flat and grouped ingredient amounts without scaling instruction or 
   popup._els.servingsPlus.click();
 
   assert.equal(popup._els.instructionsPanel.querySelector('.metro-checkbox')?.className, 'metro-checkbox');
-  assert.match(popup._els.ingredientsPanel.textContent, /2.5 g Mehl/);
-  assert.match(popup._els.instructionsPanel.textContent, /2.5 g Mehl \(gesiebt\)/);
+  assert.match(popup._els.ingredientsPanel.textContent, /3 g Mehl/);
+  assert.match(popup._els.instructionsPanel.textContent, /3 g Mehl \(gesiebt\)/);
   assert.match(popup._els.instructionsPanel.textContent, /Mehl einrühren\./);
   assert.match(popup._els.infoPanel.textContent, /180 kcal/);
+});
+
+test('renders ingredient quantities with the decimal separator of the popup locale', () => {
+  const recipe = createScalableRecipe({
+    recipeInstructions: [{ ingredients: [{ name: 'Mehl', amount: '1.7', unit: 'kg', note: '' }], instruction: '' }],
+  });
+  const german = createPopup().popup;
+  german._populate(recipe);
+  assert.match(german._els.ingredientsPanel.textContent, /1,7 kg Mehl/);
+
+  const english = createPopup(createI18n({ locale: 'en' })).popup;
+  english._populate(recipe);
+  assert.match(english._els.ingredientsPanel.textContent, /1\.7 kg Mehl/);
 });
 
 test('hides and disables serving controls for an unusable yield', () => {
@@ -581,6 +701,58 @@ test('shows cooked-date write-back failures without discarding the recipe view',
   assert.equal(popup._els.titleEl.textContent, 'Tomatensuppe');
 });
 
+function createCookedPopup(lastCooked) {
+  const writes = [];
+  const api = { ...createApi(), _cache: { delete() {} }, updateRecipeMeta: async (id, meta) => { writes.push(meta); return {}; } };
+  const popup = new RecipePopup(new FakeElement('main'), api, '', 'large', null, {}, { i18n: createI18n({ locale: 'de' }) });
+  const recipe = createRecipe(lastCooked ? { _ha_last_cooked: lastCooked } : {});
+  popup._currentRecipe = recipe;
+  popup._populate(recipe);
+  return { popup, writes, recipe };
+}
+
+test('tapping cooked again restores the previous last-cooked date', async () => {
+  const { popup, writes, recipe } = createCookedPopup('2026-10-01');
+  assert.equal(popup._els.cookedBtn.getAttribute('aria-pressed'), 'false');
+
+  await popup._onCookedClick();
+  assert.equal(popup._els.cookedBtn.getAttribute('aria-pressed'), 'true');
+  assert.match(writes[0].lastCooked, /^\d{4}-\d{2}-\d{2}$/);
+
+  await popup._onCookedClick();
+  assert.deepEqual(writes[1], { lastCooked: '2026-10-01' });
+  assert.equal(recipe._ha_last_cooked, '2026-10-01');
+  assert.equal(popup._els.cookedBtn.getAttribute('aria-pressed'), 'false');
+  assert.match(popup._els.lastCookedEl.textContent, /2026|01\.10/);
+});
+
+test('undoing cooked without a previous date clears it', async () => {
+  const { popup, writes, recipe } = createCookedPopup(null);
+  await popup._onCookedClick();
+  await popup._onCookedClick();
+  assert.deepEqual(writes[1], { lastCooked: null });
+  assert.equal(recipe._ha_last_cooked, undefined);
+  assert.equal(popup._els.lastCookedEl.textContent, '');
+});
+
+test('undo restores the step progress cleared by the cooked marking', async () => {
+  const { popup, recipe } = createCookedPopup(null);
+  popup._progress.setInstructionDone(recipe.id, 0, true);
+  await popup._onCookedClick();
+  assert.deepEqual(popup._progress.get(recipe.id).instructions, []);
+  await popup._onCookedClick();
+  assert.deepEqual(popup._progress.get(recipe.id).instructions, [0]);
+});
+
+test('a recipe already cooked today when opened cannot be undone to an unknown date', async () => {
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const { popup, writes } = createCookedPopup(today);
+  assert.equal(popup._els.cookedBtn.getAttribute('aria-pressed'), 'true');
+  await popup._onCookedClick();
+  assert.equal(writes.length, 0);
+});
+
 test('edit action switches the shared dialog into editor mode without closing it', async () => {
   const mount = new FakeElement('main');
   const opened = [];
@@ -636,6 +808,74 @@ test('saving exits editor mode, reloads the recipe and keeps the dialog open', a
   assert.equal(popup._els.titleEl.textContent, 'Aktualisiert');
   assert.equal(popup._els.viewContainer.hidden, false);
   assert.equal(popup._els.editorHost.hidden, true);
+});
+
+function createEditingPopup(dirty) {
+  const mount = new FakeElement('main');
+  const popup = new RecipePopup(mount, createApi(), '', 'large', () => {}, {}, { i18n: createI18n({ locale: 'de' }) });
+  const editor = {
+    dirty,
+    open: async () => {},
+    close: () => {},
+    isDirty() { return this.dirty; },
+  };
+  popup.setEditorFactory(() => editor);
+  return { mount, popup, editor };
+}
+
+test('Escape in a dirty editor asks before discarding and cancel keeps editing', async () => {
+  const { mount, popup } = createEditingPopup(true);
+  await popup.openEditor(createRecipe());
+  let prevented = false;
+  popup._dialog.dispatchEvent({ type: 'cancel', preventDefault: () => { prevented = true; } });
+
+  assert.equal(prevented, true);
+  assert.equal(popup.isOpen, true);
+  const confirm = mount.querySelector('.metro-confirm');
+  assert.ok(confirm, 'discard confirmation is shown');
+  assert.match(confirm.textContent, /Ungespeicherte Änderungen/);
+
+  popup._discardDialogElements.keep.click();
+  assert.equal(popup.isOpen, true);
+  assert.equal(popup._editorMode, true);
+});
+
+test('confirming the discard closes the dialog', async () => {
+  const { popup } = createEditingPopup(true);
+  await popup.openEditor(createRecipe());
+  popup._dialog.dispatchEvent({ type: 'cancel', preventDefault: () => {} });
+  popup._discardDialogElements.discard.click();
+  assert.equal(popup.isOpen, false);
+});
+
+test('Escape in a clean editor closes without confirmation', async () => {
+  const { mount, popup } = createEditingPopup(false);
+  await popup.openEditor(createRecipe());
+  let prevented = false;
+  popup._dialog.dispatchEvent({ type: 'cancel', preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, false);
+  assert.equal(mount.querySelector('.metro-confirm'), null);
+});
+
+test('backdrop click in a dirty editor asks before closing', async () => {
+  const { mount, popup } = createEditingPopup(true);
+  await popup.openEditor(createRecipe());
+  popup._dialog.dispatchEvent({ type: 'click', target: popup._dialog });
+  assert.equal(popup.isOpen, true);
+  assert.ok(mount.querySelector('.metro-confirm'));
+});
+
+test('saving passes the saved recipe id to onSaved', async () => {
+  const savedIds = [];
+  const api = { ...createApi(), getRecipe: async id => createRecipe({ id }) };
+  const popup = new RecipePopup(new FakeElement('main'), api, '', 'large', null, {}, {
+    onSaved: id => savedIds.push(id),
+  });
+  let savedCb;
+  popup.setEditorFactory((host, onSaved) => { savedCb = onSaved; return { open: async () => {}, close: () => {} }; });
+  await popup.openEditor(null);
+  await savedCb('901');
+  assert.deepEqual(savedIds, ['901']);
 });
 
 test('delete requires the exact recipe name before it fires', async () => {

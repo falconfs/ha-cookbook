@@ -39,6 +39,7 @@ import {
   groupEntriesByDaySlot,
   isValidPlanDate,
 } from '../services/calendar-logic.js';
+import { recipeImageUrl } from '../services/api.js';
 import {
   activeSlots,
   entryTileKind,
@@ -494,7 +495,7 @@ export class WeeklyCalendarView {
       img.onerror = () => {
         if (this._placeholder && img.src !== this._placeholder) img.src = this._placeholder;
       };
-      img.src = this._api.imageUrl(recipe.id, recipe.image_mtime || recipe.dateModified || '');
+      img.src = recipeImageUrl(this._api, recipe) ?? this._placeholder;
       main.appendChild(img);
     }
 
@@ -563,7 +564,7 @@ export class WeeklyCalendarView {
       img.onerror = () => {
         if (this._placeholder && img.src !== this._placeholder) img.src = this._placeholder;
       };
-      img.src = this._api.imageUrl(recipe.id, recipe.image_mtime || recipe.dateModified || '');
+      img.src = recipeImageUrl(this._api, recipe) ?? this._placeholder;
       tile.appendChild(img);
 
       const overlay = document.createElement('div');
@@ -718,7 +719,7 @@ export class WeeklyCalendarView {
         img.onerror = () => {
           if (this._placeholder && img.src !== this._placeholder) img.src = this._placeholder;
         };
-        img.src = this._api.imageUrl(recipe.id, recipe.image_mtime || recipe.dateModified || '');
+        img.src = recipeImageUrl(this._api, recipe) ?? this._placeholder;
         item.appendChild(img);
       }
 

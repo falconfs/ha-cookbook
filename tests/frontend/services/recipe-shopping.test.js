@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   findExistingIngredientNames,
   prepareShoppingIngredients,
+  withoutAvailableIngredients,
 } from '../../../custom_components/cookbook/frontend/services/recipe-shopping.js';
 
 test('combines compatible ingredient rows and scales summed quantities', () => {
@@ -50,4 +51,22 @@ test('matches only open to-do summaries by normalized ingredient name', () => {
   );
 
   assert.deepEqual([...names], ['mehl', 'salz']);
+});
+
+test('formats shopping quantities in the given locale', () => {
+  const rows = prepareShoppingIngredients([{ name: 'Mehl', amount: '1.5', unit: 'kg', note: '' }], 1, 'de');
+  assert.equal(rows[0].amount, '1,5');
+});
+
+test('withoutAvailableIngredients drops checked ingredients by flat index', () => {
+  const recipe = {
+    id: 'r',
+    recipeInstructions: [
+      { instruction: 'A', ingredients: [{ name: 'Tomaten' }, { name: 'Zwiebel' }] },
+      { instruction: 'B', ingredients: [{ name: 'Salz' }] },
+    ],
+  };
+  const result = withoutAvailableIngredients(recipe, [0, 2]);
+  assert.deepEqual(result.recipeInstructions.map(step => step.ingredients.map(i => i.name)), [['Zwiebel'], []]);
+  assert.equal(recipe.recipeInstructions[0].ingredients.length, 2);
 });

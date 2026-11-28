@@ -27,6 +27,7 @@ function textValue(value) {
 }
 
 let datalistSequence = 0;
+const HA_METADATA_PREFIX = '_ha_';
 
 /** German labels for the four structured ingredient fields. */
 const INGREDIENT_FIELDS = [
@@ -95,7 +96,33 @@ export class RecipeEditor {
     this._importStatus = null;
     this._pendingPreviewSrc = null;
     this._aiStatus = null;
+    this._aiBusy = false;
+    this._initialSnapshot = this._snapshot();
     this._render();
+  }
+
+  /** True when the recipe differs from the state captured on open(). */
+  isDirty() {
+    if (!this._state) return false;
+    if (this._tmpImageToken || this._removeImage) return true;
+    return this._snapshot() !== this._initialSnapshot;
+  }
+
+  _snapshot() {
+    let recipe;
+    const text = this._view === 'json' ? this._currentJsonText() : '';
+    if (text.trim()) {
+      try {
+        recipe = JSON.parse(text);
+      } catch {
+        return text;
+      }
+    } else {
+      recipe = recipeFromFormState(this._state, this._mode);
+    }
+    // dateModified is regenerated on every serialization; it is not a user change.
+    const { dateModified, ...comparable } = recipe ?? {};
+    return recipeToJson(comparable);
   }
 
   close() {
@@ -176,14 +203,23 @@ export class RecipeEditor {
   _switchView(view) {
     if (view === this._view) return;
     if (view === 'json') {
-      // Form → JSON: serialize the current form state.
-      this._json = recipeToJson(recipeFromFormState(this._state, this._mode));
+      // Form → JSON: serialize the current form state. An untouched add form
+      // starts empty so pasted JSON does not have to replace a template.
+      const untouchedAdd = this._mode === 'add' && !this.isDirty();
+      this._json = untouchedAdd ? '' : recipeToJson(recipeFromFormState(this._state, this._mode));
       this._view = 'json';
       this._render();
       return;
     }
-    // JSON → Form: validate + parse; block the switch on errors.
-    const text = this._cm ? this._cm.state.doc.toString() : (this._json || '');
+    // JSON → Form: validate + parse; block the switch on errors. An empty
+    // editor keeps the current form state.
+    const text = this._currentJsonText();
+    if (!text.trim()) {
+      this._json = null;
+      this._view = 'form';
+      this._render();
+      return;
+    }
     const result = validateRecipeJson(text);
     if (!result.ok) {
       this._showErrors(result.errors);
@@ -215,6 +251,7 @@ export class RecipeEditor {
     textarea.spellcheck = false;
     editorHost.appendChild(textarea);
     this._jsonTextarea = textarea;
+    this._jsonBaseline = textarea.value;
 
     const actions = document.createElement('div');
     actions.className = 'metro-form-json__actions';
@@ -228,9 +265,114 @@ export class RecipeEditor {
     checkBtn.className = 'metro-btn metro-btn--sm';
     checkBtn.textContent = this._t('validate');
     checkBtn.addEventListener('click', () => this._checkJson());
-    actions.append(formatBtn, checkBtn);
+    const clearBtn = this._jsonActionButton(this._t('json_clear'), () => this._requestJsonClear());
+    const pasteBtn = this._jsonActionButton(this._t('json_paste'), () => this._pasteFromClipboard());
+    actions.append(formatBtn, checkBtn, clearBtn, pasteBtn);
     section.appendChild(actions);
+
+    const confirmRow = document.createElement('div');
+    confirmRow.className = 'metro-form-json__confirm';
+    confirmRow.hidden = true;
+    const confirmText = document.createElement('span');
+    confirmText.textContent = this._t('json_clear_confirm');
+    const confirmCancel = this._jsonActionButton(this._t('cancel'), () => { confirmRow.hidden = true; });
+    const confirmClear = this._jsonActionButton(this._t('json_clear'), () => this._clearJson());
+    confirmClear.classList.add('metro-btn--danger');
+    confirmRow.append(confirmText, confirmCancel, confirmClear);
+    section.appendChild(confirmRow);
+
+    const status = document.createElement('div');
+    status.className = 'metro-form-import__status';
+    status.setAttribute('role', 'status');
+    section.appendChild(status);
+
+    const pasteField = document.createElement('textarea');
+    pasteField.className = 'metro-form-json__paste';
+    pasteField.placeholder = this._t('json_paste_placeholder');
+    pasteField.setAttribute('aria-label', this._t('json_paste_placeholder'));
+    pasteField.hidden = true;
+    pasteField.addEventListener('paste', (event) => {
+      event.preventDefault();
+      this._applyPastedJson(event.clipboardData?.getData('text') ?? '');
+    });
+    section.appendChild(pasteField);
+
+    this._jsonEls = {
+      clear: clearBtn, paste: pasteBtn, confirmRow, confirmCancel, confirmClear, status, pasteField,
+    };
     return section;
+  }
+
+  _jsonActionButton(label, onClick) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'metro-btn metro-btn--sm';
+    button.textContent = label;
+    button.addEventListener('click', onClick);
+    return button;
+  }
+
+  _requestJsonClear() {
+    const text = this._currentJsonText();
+    if (text.trim() && text !== this._jsonBaseline) {
+      this._jsonEls.confirmRow.hidden = false;
+      return;
+    }
+    this._clearJson();
+  }
+
+  _clearJson() {
+    this._jsonEls.confirmRow.hidden = true;
+    this._setJsonText('');
+    this._showErrors([]);
+  }
+
+  /** Read the clipboard; fall back to a paste field where the API is unavailable. */
+  async _pasteFromClipboard() {
+    const clipboard = globalThis.navigator?.clipboard;
+    if (typeof clipboard?.readText !== 'function') {
+      this._showPasteFallback('json_clipboard_unavailable');
+      return;
+    }
+    let text;
+    try {
+      text = await clipboard.readText();
+    } catch {
+      this._showPasteFallback('json_clipboard_denied');
+      return;
+    }
+    this._applyPastedJson(text);
+  }
+
+  _showPasteFallback(messageKey) {
+    this._jsonEls.status.textContent = this._t(messageKey);
+    this._jsonEls.pasteField.hidden = false;
+    this._jsonEls.pasteField.focus();
+  }
+
+  /** Valid recipe JSON replaces the draft and opens the form for review. */
+  _applyPastedJson(text) {
+    const result = validateRecipeJson(text);
+    if (!result.ok) {
+      this._showErrors(result.errors);
+      return;
+    }
+    this._state = formStateFromRecipe(this._withPreservedMetadata(result.recipe), this._mode);
+    this._json = null;
+    this._view = 'form';
+    this._render();
+  }
+
+  /** In edit mode the recipe id and Home Assistant metadata stay with the recipe. */
+  _withPreservedMetadata(recipe) {
+    if (this._mode !== 'edit') return recipe;
+    const preserved = Object.fromEntries(
+      Object.entries(this._recipe).filter(([key]) => key === 'id' || key.startsWith(HA_METADATA_PREFIX)),
+    );
+    const pasted = Object.fromEntries(
+      Object.entries(recipe).filter(([key]) => key !== 'id' && !key.startsWith(HA_METADATA_PREFIX)),
+    );
+    return { ...pasted, ...preserved };
   }
 
   async _mountCodeMirror() {
@@ -267,6 +409,7 @@ export class RecipeEditor {
 
   _setJsonText(text) {
     this._json = text;
+    this._jsonBaseline = text;
     if (this._cm) {
       this._cm.dispatch({ changes: { from: 0, to: this._cm.state.doc.length, insert: text } });
     } else if (this._jsonTextarea) {
@@ -431,7 +574,7 @@ export class RecipeEditor {
     } else if (this._mode === 'edit' && this._recipe?.id && this._hasExistingImage()) {
       // Otherwise, if the recipe already has an image, preview it.
       this._setImagePreview(
-        this._api.imageUrl(this._recipe.id, this._recipe.image_mtime || this._recipe.dateModified || Date.now()),
+        this._api.imageUrl(this._recipe.id, Number.isInteger(this._recipe.image_mtime) ? this._recipe.image_mtime : Date.now()),
         '',
       );
     }
@@ -730,7 +873,8 @@ export class RecipeEditor {
   _addChip(field, rawValue) {
     const value = String(rawValue || '').trim();
     if (!Array.isArray(this._state[field])) this._state[field] = [];
-    if (!value || this._state[field].includes(value)) return;
+    const key = value.toLowerCase();
+    if (!value || this._state[field].some(entry => String(entry).toLowerCase() === key)) return;
     this._state[field].push(value);
     this._render();
   }
@@ -884,6 +1028,8 @@ export class RecipeEditor {
 
   /** AI improvement: ask the AI to re-group ingredients to the right steps. */
   async _aiRegroup() {
+    if (this._aiBusy) return;
+    this._aiBusy = true;
     this._aiStatus = { text: this._t('ai_regrouping'), error: false };
     this._render();
     try {
@@ -901,6 +1047,8 @@ export class RecipeEditor {
         text: error instanceof Error ? error.message : this._t('ai_regroup_error'),
         error: true,
       };
+    } finally {
+      this._aiBusy = false;
     }
     this._render();
   }
@@ -934,8 +1082,10 @@ export class RecipeEditor {
     aiRegroup.className = 'metro-btn metro-btn--sm';
     aiRegroup.textContent = this._t('ai_regroup');
     aiRegroup.title = this._t('ai_regroup_title');
+    aiRegroup.disabled = this._aiBusy === true;
     aiRegroup.addEventListener('click', () => this._aiRegroup());
     section.appendChild(aiRegroup);
+    this._aiRegroupButton = aiRegroup;
 
     const aiStatus = document.createElement('div');
     aiStatus.className = 'metro-form-import__status';

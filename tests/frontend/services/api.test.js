@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { CookbookApi } from '../../../custom_components/cookbook/frontend/services/api.js';
+import { CookbookApi, recipeImageUrl } from '../../../custom_components/cookbook/frontend/services/api.js';
 import { createI18n } from '../../../custom_components/cookbook/frontend/i18n/i18n.js';
 
 class FakeCache {
@@ -78,6 +78,15 @@ test('merges metadata and persists the full recipe through upsert', async () => 
     },
     return_response: true,
   });
+});
+
+test('updateRecipeMeta removes the last-cooked date when lastCooked is null', async () => {
+  const recipe = { id: '1', name: 'Soup', _ha_last_cooked: '2026-08-17' };
+  const { api, calls } = createApi([{ response: { recipe } }, { response: { recipe_id: '1' } }]);
+
+  await api.updateRecipeMeta('1', { lastCooked: null });
+
+  assert.deepEqual(calls[1].service_data.recipe, { id: '1', name: 'Soup' });
 });
 
 test('returns the updated recipe from updateRecipeMeta', async () => {
@@ -342,6 +351,17 @@ test('appends a cache-buster to the image URL when a version is given', () => {
   assert.equal(api.imageUrl('42', ''), '/api/cookbook/recipes/42/image');
 });
 
+test('recipeImageUrl uses only integer mtimes as cache-buster', () => {
+  const { api } = createApi();
+  assert.equal(recipeImageUrl(api, { id: '7', image_mtime: 1730000000 }), '/api/cookbook/recipes/7/image?v=1730000000');
+  assert.equal(recipeImageUrl(api, { id: '7', dateModified: '2026-01-01T00:00:00' }), '/api/cookbook/recipes/7/image');
+});
+
+test('recipeImageUrl returns null when the backend reports no image file', () => {
+  const { api } = createApi();
+  assert.equal(recipeImageUrl(api, { id: '7', image_mtime: null }), null);
+});
+
 test('returns the tmp image URL for a token', () => {
   const { api } = createApi();
   assert.equal(api.tmpImageUrl('abc123'), '/api/cookbook/tmp/abc123');
@@ -467,6 +487,16 @@ test('translates backend error codes using the selected UI locale', async () => 
   );
 
   await assert.rejects(api.importRecipeFromUrl('https://example.com/x'), /Diese URL kann nicht importiert werden\./);
+});
+
+test('names the AI Task entity that cannot generate data', async () => {
+  const api = new CookbookApi(
+    { callWS: async () => ({ response: { error: 'x', error_code: 'ai_entity_unsupported', entity: 'ai_task.luna' } }) },
+    new FakeCache(),
+    { i18n: createI18n({ locale: 'de' }) },
+  );
+
+  await assert.rejects(api.aiRegroupRecipe({ name: 'P' }), /ai_task\.luna.*Daten/);
 });
 
 test('importRecipeFromUrl throws when the response has neither recipe nor error', async () => {

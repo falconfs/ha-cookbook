@@ -33,6 +33,23 @@ export function getInstructionView(recipe) {
   return createInstructionResult(recipe.recipeInstructions, false);
 }
 
+function namesFrom(value) {
+  const items = Array.isArray(value) ? value : [value];
+  return items
+    .map(item => (item && typeof item === 'object' ? item.name : item))
+    .filter(item => typeof item === 'string' && item.trim())
+    .map(item => item.trim());
+}
+
+/** Descriptive schema.org fields for the Info tab, normalized to string lists. */
+export function getRecipeDetails(recipe) {
+  return {
+    authors: namesFrom(recipe.author),
+    cuisines: namesFrom(recipe.recipeCuisine),
+    tools: namesFrom(recipe.tool),
+  };
+}
+
 function emptyProgress() {
   return { ingredients: [], instructions: [] };
 }
